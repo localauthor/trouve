@@ -4,12 +4,12 @@
 
 # Trouvé
 
-*Trouvé*: French for "found", from *trouver*, the verb behind the medieval *trouvères*.
+Trouvé is a Mac app for finding and reading the documents you already have. Point it at your
+folders of PDFs, ebooks, notes and Word files, and it searches the full text of all of them as you
+type and shows the matches in context. Pick a PDF and it opens in the same window, at the first
+match. Trouvé also keeps track of what you're reading now and what you want to read next.
 
-Inside the project and on disk the name is spelled `Trouve`, without the accent, because accented file names are fragile.
-
-A small Mac app for finding and reading your documents, in three panes:
-**watched folders** on the left, a **file list**, and a **preview** below the list (or to its right).
+The window has three panes: **watched folders** on the left, a **file list**, and a **preview** below the list (or to its right).
 
 <p align="center">
   <img src="docs/window.png" alt="Trouvé's window: folders, shelves and tags on the left, search results with excerpts at the top right, and the selected PDF with the matches highlighted below them">
@@ -23,6 +23,12 @@ stays on your Mac.
 It has full-text search with Boolean and proximity operators, Finder tags and comments, smart
 folders and saved searches, reading shelves, PDF highlights and notes, searchable EPUBs, several
 databases, an Emacs interface and optional [BookOrbit](https://github.com/bookorbit/bookorbit) support.
+
+### The name
+
+*Trouvé*: French for "found", from *trouver*, the verb behind the medieval *trouvères*.
+
+Inside the project and on disk the name is spelled `Trouve`, without the accent, because accented file names are fragile.
 
 ## About this project
 
