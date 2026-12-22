@@ -56,9 +56,10 @@ xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 \
 BINARIES=()
 for ARCH in arm64 x86_64; do
     echo "Compiling for ${ARCH}…"
-    TRIPLE="$ARCH-apple-macosx14.0"
-    swift build -c release --product Trouve --triple "$TRIPLE"
-    BINARIES+=("$(swift build -c release --triple "$TRIPLE" --show-bin-path)/Trouve")
+    # A build folder for each, because Swift can mix up the two (and build.sh's) in a shared one.
+    BUILD=(swift build -c release --triple "$ARCH-apple-macosx14.0" --scratch-path ".build/download-$ARCH")
+    "${BUILD[@]}" --product Trouve
+    BINARIES+=("$("${BUILD[@]}" --show-bin-path)/Trouve")
 done
 
 echo "Assembling ${APP}…"
