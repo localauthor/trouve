@@ -31,6 +31,12 @@ databases, an Emacs interface and optional [BookOrbit](https://github.com/bookor
 
 Inside the project and on disk the name is spelled `Trouve`, without the accent, because accented file names are fragile.
 
+## Download
+
+Get the latest version from the [Releases page](https://github.com/localauthor/trouve/releases).
+Unzip it and drag Trouvé to your Applications folder. Needs macOS 14 or later. This is an early
+release, so use it at your own risk and keep backups.
+
 ## About this project
 
 I built Trouvé for my own use, and it is shaped around the way I work. I'm not a developer.
@@ -43,15 +49,9 @@ anything you care about.
 
 ---
 
-## Downloading the app
-
-Ready-made versions, when there are any, are on the
-[Releases page](https://github.com/localauthor/trouve/releases). They're early releases, signed and
-notarized by Apple, for macOS 14 (Sonoma) or later. Unzip the download and drag `Trouvé.app` into
-your Applications folder. The command-line search for Emacs isn't in the download; for that, build
-the app yourself.
-
 ## Building the app
+
+Build it yourself if you want to change it or use the Emacs search, which isn't in the download.
 
 You need macOS 14 (Sonoma) or later and Apple's **Command Line Tools**. Full Xcode isn't needed.
 If you're not sure you have them, open **Terminal** and run:
