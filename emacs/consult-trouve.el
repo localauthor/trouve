@@ -27,6 +27,11 @@
 ;; Narrowing: type "p SPC" for PDFs, "o SPC" Org, "e SPC" EPUB, "d SPC"
 ;; Word, at the start of the input (see `consult-trouve-narrow').
 ;;
+;; Every match in one file (a trial): press `consult-trouve-all-key' (C-l)
+;; on a result to list every passage in that file, with a preview as you
+;; move: the page itself for PDFs, the file for text files.  C-l again goes
+;; back to the search.
+;;
 ;; Picking a line:
 ;;  - in a PDF: opens it in PDF Expert (`consult-trouve-pdf-app') at that
 ;;    page.  This presses Go to Page (Option-Command-G) for you, so Emacs
@@ -51,6 +56,8 @@
 (require 'consult)
 (require 'subr-x)
 (require 'seq)
+
+(declare-function org-fold-show-context "org-fold" (&optional key))
 
 (defgroup consult-trouve nil
   "Search Trouvé's index with consult."
@@ -104,6 +111,10 @@ Trouvé shows them (case doesn't matter)."
 (defcustom consult-trouve-pdf-search t
   "When non-nil, also put the matched word in the PDF app's search box."
   :type 'boolean)
+
+(defcustom consult-trouve-all-key "C-l"
+  "Key that lists every match in the current file, and goes back from that list."
+  :type 'key)
 
 (defface consult-trouve-name
   '((t :inherit consult-file))
@@ -248,7 +259,8 @@ DATABASES, when the search was over several, are the ones it is in."
                             props)
                      result)
              (dolist (part parts)
-               (pcase-let* ((`(,page ,label ,text) (split-string part "\x1f"))
+               ;; A fourth field, from --file: where the match starts in the text.
+               (pcase-let* ((`(,page ,label ,text . ,rest) (split-string part "\x1f"))
                             (page (string-to-number page)))
                  (push (apply #'propertize
                               (concat (if (> page 0)
@@ -260,6 +272,7 @@ DATABASES, when the search was over several, are the ones it is in."
                               'consult-trouve--page page
                               'consult-trouve--label label
                               'consult-trouve--excerpt text
+                              'consult-trouve--offset (and (car rest) (string-to-number (car rest)))
                               props)
                        result))))))))))
 
@@ -436,7 +449,149 @@ between them (a phrase in the search comes without its punctuation)."
       (consult-trouve--open-in-emacs path excerpt consult-trouve--query))
      (t (call-process "open" nil 0 nil path)))))
 
+;;;; Every match in one file
+
+(defun consult-trouve--key (action)
+  "Keymap in which `consult-trouve-all-key' throws what ACTION returns."
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd consult-trouve-all-key)
+                (lambda ()
+                  (interactive)
+                  (when-let ((value (funcall action)))
+                    (throw 'consult-trouve--key value))))
+    map))
+
+(defun consult-trouve--current ()
+  "The candidate selected in the minibuffer."
+  (run-hook-with-args-until-success 'consult--completion-candidate-hook))
+
+(defun consult-trouve--every (path query)
+  "Candidates for every passage of the file at PATH that matches QUERY."
+  (consult-trouve--format
+   (apply #'consult-trouve--lines
+          (append (list "--file" path)
+                  (consult-trouve--database-args consult-trouve--databases)
+                  (list "--" query)))))
+
+(defun consult-trouve--preview-buffer ()
+  "An emptied buffer to show a preview in."
+  (let ((buf (get-buffer-create " *consult-trouve-preview*")))
+    (with-current-buffer buf
+      (erase-buffer)
+      (setq cursor-type nil))
+    buf))
+
+(defun consult-trouve--show-page (path page query dir)
+  "Show PAGE of the PDF at PATH with QUERY's matches, keeping the image in DIR."
+  (let* ((png (expand-file-name (format "%d.png" page) dir))
+         (at (concat png ".at")))
+    (unless (file-exists-p png)
+      (with-temp-file at
+        (call-process consult-trouve-program nil '(t nil) nil
+                      "--render" (number-to-string page) path png "--" query)))
+    (when (file-exists-p png)
+      (let ((buf (consult-trouve--preview-buffer)))
+        (switch-to-buffer buf 'norecord)
+        ;; As wide as the window; show the part of the page around the match.
+        (let* ((image (create-image png 'png nil :width (window-body-width nil t)))
+               (size (image-size image t))
+               (height (window-body-height nil t))
+               (down (with-temp-buffer (insert-file-contents at)
+                                       (string-to-number (buffer-string)))))
+          (if (<= (cdr size) height)
+              (insert-image image)
+            (let ((top (max 0 (min (- (cdr size) height)
+                                   (round (- (* down (cdr size)) (/ height 2)))))))
+              (insert-image image nil nil (list 0 top (car size) height))))
+          (goto-char (point-min)))))))
+
+(defun consult-trouve--show-text (cand open overlay)
+  "Show CAND's text file at its match, visiting it with OPEN and marking OVERLAY."
+  (when-let ((buf (funcall open (get-text-property 0 'consult-trouve--path cand))))
+    (switch-to-buffer buf 'norecord)
+    (let ((excerpt (get-text-property 0 'consult-trouve--excerpt cand))
+          (offset (or (get-text-property 0 'consult-trouve--offset cand) 0))
+          (case-fold-search t))
+      (widen)
+      (goto-char (min (point-max) (max (point-min) (- (1+ offset) 200))))
+      (when (and (string-match "\1\\([^\2]+\\)\2" excerpt)
+                 (re-search-forward (consult-trouve--words-regexp (match-string 1 excerpt)) nil t))
+        (move-overlay overlay (match-beginning 0) (match-end 0) buf)
+        (when (invisible-p (point)) (org-fold-show-context))
+        (recenter)))))
+
+(defun consult-trouve--preview (query)
+  "State function that previews the matches of QUERY."
+  (let ((open (consult--temporary-files))
+        (overlay (make-overlay 1 1))
+        (dir (make-temp-file "consult-trouve-" t))
+        (windows nil))
+    (overlay-put overlay 'face 'consult-preview-match)
+    (delete-overlay overlay)
+    (lambda (action cand)
+      (cond
+       ((and (eq action 'preview) cand)
+        (unless windows (setq windows (current-window-configuration)))
+        (let* ((path (get-text-property 0 'consult-trouve--path cand))
+               (page (get-text-property 0 'consult-trouve--page cand))
+               (ext (downcase (or (file-name-extension path) ""))))
+          (delete-overlay overlay)
+          (cond
+           ((and (equal ext "pdf") (> (or page 0) 0) (display-images-p))
+            (consult-trouve--show-page path page query dir))
+           ((member ext consult-trouve-emacs-extensions)
+            (consult-trouve--show-text cand open overlay)))))
+       ((eq action 'exit)
+        (delete-overlay overlay)
+        (when windows (set-window-configuration windows))
+        (funcall open)
+        (delete-directory dir t))))))
+
+(defun consult-trouve--pick-match (path query)
+  "Pick one of all the passages of PATH that match QUERY, previewing each.
+Returns the candidate, or `back' to return to the search."
+  (let ((candidates (consult-trouve--every path query)))
+    (if (not candidates)
+        (progn (message "No matches in the text of %s" (consult-trouve--name path))
+               (sit-for 1)
+               'back)
+      (catch 'consult-trouve--key
+        (consult--read candidates
+                       :prompt (format "%s (%d): " (consult-trouve--name path) (length candidates))
+                       :lookup #'consult--lookup-member
+                       :state (consult-trouve--preview query)
+                       :preview-key '(:debounce 0.15 any)
+                       :keymap (consult-trouve--key (lambda () 'back))
+                       :require-match t
+                       :category 'consult-trouve
+                       :sort nil)))))
+
 ;;;; Command
+
+(defun consult-trouve--search (initial)
+  "Read a result of the live search, starting with INITIAL.
+Returns the candidate, or the path of the file to list every match of."
+  (catch 'consult-trouve--key
+    (consult--read
+     (consult--process-collection #'consult-trouve--builder
+       :transform (consult--async-transform #'consult-trouve--format))
+     :prompt "Trouvé: "
+     :lookup #'consult--lookup-member
+     :group #'consult-trouve--group
+     :narrow (list :predicate #'consult-trouve--narrow-p
+                   :keys (mapcar (lambda (entry) (cons (car entry) (cadr entry)))
+                                 consult-trouve-narrow))
+     :keymap (consult-trouve--key
+              (lambda ()
+                (when-let* ((cand (consult-trouve--current))
+                            (path (get-text-property 0 'consult-trouve--path cand))
+                            ((not (consult-trouve--ebook-p path))))
+                  path)))
+     :initial initial
+     :require-match t
+     :category 'consult-trouve
+     :history '(:input consult-trouve--history)
+     :sort nil)))
 
 ;;;###autoload
 (defun consult-trouve (&optional initial databases)
@@ -454,20 +609,17 @@ prefix argument, ask which."
     (user-error "Can't find trouve-search (see `consult-trouve-program')"))
   (setq consult-trouve--query nil
         consult-trouve--databases (or databases consult-trouve-databases))
-  (let ((cand (consult--read
-               (consult--process-collection #'consult-trouve--builder
-                 :transform (consult--async-transform #'consult-trouve--format))
-               :prompt "Trouvé: "
-               :lookup #'consult--lookup-member
-               :group #'consult-trouve--group
-               :narrow (list :predicate #'consult-trouve--narrow-p
-                             :keys (mapcar (lambda (entry) (cons (car entry) (cadr entry)))
-                                           consult-trouve-narrow))
-               :initial initial
-               :require-match t
-               :category 'consult-trouve
-               :history '(:input consult-trouve--history)
-               :sort nil)))
+  (let (cand done)
+    (while (not done)
+      (setq cand (consult-trouve--search initial))
+      (if (not (and cand (not (get-text-property 0 'consult-trouve--path cand))))
+          (setq done t)
+        ;; A path: list its matches, then come back here if asked.
+        (let ((query consult-trouve--query)
+              (picked (consult-trouve--pick-match cand consult-trouve--query)))
+          (if (eq picked 'back)
+              (setq initial query)
+            (setq cand picked done t)))))
     (when cand (consult-trouve--open cand))))
 
 ;;;; Reading shelves
