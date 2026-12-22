@@ -65,6 +65,11 @@ echo "Assembling ${APP}…"
 rm -rf "$OUT"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create "${BINARIES[@]}" -output "$APP/Contents/MacOS/Trouve"
+# Leave out the debug symbols: they name the folders on this Mac, and so your user name.
+strip -S "$APP/Contents/MacOS/Trouve"
+if grep -aqF "$HOME/" "$APP/Contents/MacOS/Trouve"; then
+    fail "the app still contains the path of your home folder."
+fi
 cp Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD)" "$APP/Contents/Info.plist"
