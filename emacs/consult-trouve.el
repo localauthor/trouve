@@ -286,7 +286,7 @@ DATABASES, when the search was over several, are the ones it is in."
                             props)
                      result)
              (dolist (part parts)
-               ;; A fourth field, from --file: where the match starts in the text.
+               ;; More fields, from --file: where the match is (see `consult-trouve--find-near').
                (pcase-let* ((`(,page ,label ,text . ,rest) (split-string part "\x1f"))
                             (page (string-to-number page)))
                  (push (apply #'propertize
@@ -299,7 +299,7 @@ DATABASES, when the search was over several, are the ones it is in."
                               'consult-trouve--page page
                               'consult-trouve--label label
                               'consult-trouve--excerpt text
-                              'consult-trouve--offset (and (car rest) (string-to-number (car rest)))
+                              'consult-trouve--place rest
                               props)
                        result))))))))))
 
@@ -484,7 +484,7 @@ between them (a phrase in the search comes without its punctuation)."
     (define-key map (kbd consult-trouve-all-key)
                 (lambda ()
                   (interactive)
-                  (when-let ((value (funcall action)))
+                  (when-let* ((value (funcall action)))
                     (throw 'consult-trouve--key value))))
     map))
 
@@ -532,18 +532,43 @@ between them (a phrase in the search comes without its punctuation)."
               (insert-image image nil nil (list 0 top (car size) height))))
           (goto-char (point-min)))))))
 
+(defun consult-trouve--find-near (offset match after)
+  "Bounds of the MATCH nearest to OFFSET in this buffer, as (START . END).
+AFTER is the text that follows it: a place where more of that follows too
+is preferred, because OFFSET can be off and MATCH can be common."
+  (let ((case-fold-search t)
+        (target (1+ offset))
+        (words (split-string after "[^[:alnum:]]+" t))
+        (found nil))
+    ;; The last word may be cut off, but a regexp also matches the start of a word.
+    (dolist (n '(6 3 1 0))
+      (unless found
+        (let ((regexp (concat "\\(" (consult-trouve--words-regexp match) "\\)"
+                              (mapconcat (lambda (word) (concat "[^[:alnum:]]*" (regexp-quote word)))
+                                         (seq-take words n) "")))
+              (best nil))
+          (save-excursion
+            (goto-char (point-min))
+            (while (and (re-search-forward regexp nil t)
+                        (let* ((start (match-beginning 1))
+                               (distance (abs (- start target))))
+                          ;; Once the matches get farther away, the nearest has been seen.
+                          (when (or (not best) (< distance best))
+                            (setq best distance
+                                  found (cons start (match-end 1))))))
+              (goto-char (max (1+ (car found)) (cdr found))))))))
+    found))
+
 (defun consult-trouve--show-text (cand open overlay)
   "Show CAND's text file at its match, visiting it with OPEN and marking OVERLAY."
-  (when-let ((buf (funcall open (get-text-property 0 'consult-trouve--path cand))))
+  (when-let* ((buf (funcall open (get-text-property 0 'consult-trouve--path cand))))
     (switch-to-buffer buf 'norecord)
-    (let ((excerpt (get-text-property 0 'consult-trouve--excerpt cand))
-          (offset (or (get-text-property 0 'consult-trouve--offset cand) 0))
-          (case-fold-search t))
-      (widen)
-      (goto-char (min (point-max) (max (point-min) (- (1+ offset) 200))))
-      (when (and (string-match "\1\\([^\2]+\\)\2" excerpt)
-                 (re-search-forward (consult-trouve--words-regexp (match-string 1 excerpt)) nil t))
-        (move-overlay overlay (match-beginning 0) (match-end 0) buf)
+    (widen)
+    (pcase-let ((`(,offset ,match ,after) (get-text-property 0 'consult-trouve--place cand)))
+      (when-let* ((match)
+                  (bounds (consult-trouve--find-near (string-to-number offset) match (or after ""))))
+        (goto-char (car bounds))
+        (move-overlay overlay (car bounds) (cdr bounds) buf)
         (when (invisible-p (point)) (org-fold-show-context))
         (recenter)))))
 

@@ -19,7 +19,8 @@ import TrouveCore
 //       separated by \u{1F}. (A file in several databases is listed once.)
 //   trouve-search --file PATH [--db NAME]... [--all] [--] QUERY...
 //       Only the file at PATH, with every passage that matches (no --lines needed). Each excerpt
-//       has a fourth part: where its match starts, in characters from the start of the text.
+//       has three more parts: about where its match starts, in characters from the start of
+//       the text, the match itself, and the 60 characters after it (to find it in the file).
 //   trouve-search --render PAGE PDF OUT [--] QUERY...
 //       Draws page PAGE of PDF into the PNG file OUT, with the search terms highlighted. Prints
 //       how far down the page the first highlight is, from 0 (top) to 1.
@@ -279,10 +280,15 @@ if let render {
             for line in page.selection(for: found)?.selectionsByLine() ?? [] {
                 let bounds = line.bounds(for: page)
                 page.addAnnotation(PDFAnnotation(bounds: bounds, forType: .highlight, withProperties: nil))
-                if page.rotation == 0, box.height > 0 {
-                    let down = Double((box.maxY - bounds.midY) / box.height)
-                    firstHighlight = min(down, firstHighlight ?? down)
+                // `bounds` ignores the page's rotation, so what counts as "down" depends on it.
+                let down: CGFloat
+                switch ((page.rotation % 360) + 360) % 360 {
+                case 90: down = (bounds.midX - box.minX) / box.width
+                case 180: down = (bounds.midY - box.minY) / box.height
+                case 270: down = (box.maxX - bounds.midX) / box.width
+                default: down = (box.maxY - bounds.midY) / box.height
                 }
+                firstHighlight = min(Double(down), firstHighlight ?? Double(down))
             }
             location = NSMaxRange(found)
         }
@@ -389,10 +395,16 @@ func marked(_ flat: String) -> String {
     return result + text.substring(from: cursor)
 }
 
+/// Text without the characters that separate the output's fields.
+let clean = { (s: String) in
+    s.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
+        .replacingOccurrences(of: "\u{1E}", with: " ").replacingOccurrences(of: "\u{1F}", with: " ")
+}
+
 /// Up to `maxLines` excerpts from one file's text, each with its page (0 if unknown).
 /// A PDF's pages are separated by form feeds (see TextExtractor.pdfText in the app); PDFs
 /// indexed before that have none, so their pages are unknown until Trouvé reads them again.
-func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, offset: Int, text: String)] {
+func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, place: String, text: String)] {
     let maxLines = linesPerFile ?? (onlyFile == nil ? 5 : Int.max)
     guard maxLines > 0, !terms.isEmpty else { return [] }
     let content: NSString
@@ -405,7 +417,7 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, offs
     guard length > 0 else { return [] }
     let knowsPages = isPDF && content.range(of: "\u{C}").location != NSNotFound
 
-    var found: [(page: Int, offset: Int, text: String)] = []
+    var found: [(page: Int, place: String, text: String)] = []
     var cursor = 0
     var page = 1
     var counted = 0   // form feeds and characters are counted up to here
@@ -437,7 +449,14 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, offs
             .trimmingCharacters(in: .whitespaces)
         if start > 0, let space = flat.firstIndex(of: " ") { flat = "…" + flat[flat.index(after: space)...] }
         if end < length, let space = flat.lastIndex(of: " ") { flat = String(flat[..<space]) + "…" }
-        found.append((knowsPages ? page : 0, offset, marked(flat)))
+        // With --file, what the preview needs to find this match in the file.
+        var place = ""
+        if onlyFile != nil {
+            let matchEnd = NSMaxRange(best)
+            let after = content.substring(with: NSRange(location: matchEnd, length: min(60, length - matchEnd)))
+            place = "\u{1F}\(offset)\u{1F}\(clean(content.substring(with: best)))\u{1F}\(clean(after))"
+        }
+        found.append((knowsPages ? page : 0, place, marked(flat)))
         cursor = end   // the next excerpt starts after this one
     }
     return found
@@ -445,10 +464,6 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, offs
 
 
 var output = ""
-let clean = { (s: String) in
-    s.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
-        .replacingOccurrences(of: "\u{1E}", with: " ").replacingOccurrences(of: "\u{1F}", with: " ")
-}
 for merged in results {
     let result = merged.item
     let origin = merged.origins[0]   // the database it matched best in, whose row `result` is
@@ -459,7 +474,7 @@ for merged in results {
     let pageLabels = (result.labels ?? "").isEmpty ? [] : result.labels!.components(separatedBy: "\n")
     let label = { (page: Int) in page >= 1 && page <= pageLabels.count ? pageLabels[page - 1] : String(page) }
     let lines = found
-        .map { "\($0.page)\u{1F}\(clean(label($0.page)))\u{1F}\(clean($0.text))" + (onlyFile == nil ? "" : "\u{1F}\($0.offset)") }
+        .map { "\($0.page)\u{1F}\(clean(label($0.page)))\u{1F}\(clean($0.text))\($0.place)" }
         .joined(separator: "\u{1E}")
     output += "\(clean(result.path))\t\(clean(result.kind))\t\(max(result.pages, 0))\t\(lines)"
     if labelled { output += "\t" + merged.names.map(clean).joined(separator: "\u{1F}") }
