@@ -11,10 +11,6 @@ struct TrouveApp: App {
     @State private var model: AppModel
 
     init() {
-        // These run before anything reads the settings or the data (AppModel.shared is
-        // created after them).
-        SettingsMigration.copyFromTrouver()
-        SettingsMigration.copyFromThreePane()
         // Trouvé reopens its database windows itself (AppModel.databaseForNewWindow). If macOS
         // restored them too (System Settings ▸ Desktop & Dock ▸ "Close windows when quitting an
         // application" off), they'd open twice. This turns that off for Trouvé only.
@@ -304,51 +300,6 @@ extension AppDelegate: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
             case 49: panel.orderOut(nil); return true             // Space
             default: return false
             }
-        }
-    }
-}
-
-/// The app used to be called Three-Pane (ID local.threepane.app), then Trouver
-/// (local.trouver.app). macOS keeps settings per ID, so on the first launch under a new one
-/// they're copied across once: watched folders, excluded folders, shortcuts, saved and recent
-/// searches, window and preview sizes, the BookOrbit server.
-@MainActor
-enum SettingsMigration {
-    static let oldID = "local.threepane.app"
-
-    /// Copies Trouver's data folder and settings. If Trouver is still running (its index may
-    /// be changing) or the copy fails, says so and quits, rather than start empty.
-    static func copyFromTrouver() {
-        if RenameMigration.needsFolderCopy() {
-            guard NSRunningApplication.runningApplications(withBundleIdentifier: RenameMigration.oldBundleID).isEmpty else {
-                quit("Quit Trouver first", "Trouvé copies Trouver’s index and settings the first time it opens. Quit Trouver, then open Trouvé again.")
-            }
-            do {
-                try RenameMigration.copyFolder()
-            } catch {
-                quit("Trouvé couldn’t copy Trouver’s data", "\(error.localizedDescription)\n\nNothing was changed. Open Trouvé again to retry.")
-            }
-        }
-        RenameMigration.copySettings()
-    }
-
-    private static func quit(_ title: String, _ message: String) -> Never {
-        NSApplication.shared.setActivationPolicy(.regular)
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.runModal()
-        exit(1)
-    }
-
-    static func copyFromThreePane() {
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: DefaultsKey.copiedSettingsFromThreePane) else { return }
-        defaults.set(true, forKey: DefaultsKey.copiedSettingsFromThreePane)
-        guard let old = defaults.persistentDomain(forName: oldID), !old.isEmpty else { return }
-        for (key, value) in old where defaults.object(forKey: key) == nil {
-            defaults.set(value, forKey: key)
         }
     }
 }

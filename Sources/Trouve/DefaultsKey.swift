@@ -1,5 +1,5 @@
 /// Every UserDefaults key the app uses, in one place. The strings must never change:
-/// existing settings (and the copy from Three-Pane in `SettingsMigration`) depend on them.
+/// existing settings depend on them.
 enum DefaultsKey {
     static let expandedFolders = "expandedFolders"
     static let recentSearches = "recentSearches"
@@ -33,7 +33,6 @@ enum DefaultsKey {
     static let fileListColumns = "fileListColumns"
     static let fileListColumnWidths = "fileListColumnWidths"
     static let fileListSort = "fileListSort"
-    static let copiedSettingsFromThreePane = "copiedSettingsFromThreePane"
     /// The name of the database open last (see AppModel).
     static let currentDatabase = "currentDatabase"
     /// The databases that had windows when Trouvé last quit (see AppModel).

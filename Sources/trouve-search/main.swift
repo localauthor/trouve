@@ -117,10 +117,9 @@ while !arguments.isEmpty {
 
 // MARK: - Databases
 
-/// Trouvé's folder in Application Support, or Trouver's while the app hasn't copied it yet.
-let supportFolder = RenameMigration.folderForReading()
-/// Its databases. (Not `DatabaseLocation.databasesFolder`: finding that can move Trouvé's
-/// files, which only the app should do.)
+/// Trouvé's folder in Application Support.
+let supportFolder = IndexDatabase.folderURL
+/// Its databases.
 let library = DatabaseLibrary(folder: supportFolder.appendingPathComponent("Databases", isDirectory: true))
 
 if listDatabases {

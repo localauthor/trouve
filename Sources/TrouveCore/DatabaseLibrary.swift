@@ -76,8 +76,7 @@ public struct DatabaseLibrary: Sendable {
         let urls = (try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
         let found = urls
-            .filter { $0.pathExtension == DatabaseLocation.fileExtension
-                    || $0.pathExtension == RenameMigration.oldDatabaseExtension }
+            .filter { $0.pathExtension == DatabaseLocation.fileExtension }
             .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
             .map { url -> (location: DatabaseLocation, name: String) in
                 let location = DatabaseLocation(url: url)
