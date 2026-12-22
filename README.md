@@ -1,6 +1,10 @@
+<p align="center">
+  <img src="Icon/AppIcon.svg" width="160" alt="Trouvé's icon: an owl standing on a book, with a magnifying glass on its wing">
+</p>
+
 # Trouvé
 
-*Trouvé*: French for "found", from *trouver*, the verb behind the medieval *trouvères*. (The app used to be called Three-Pane, then Trouver.)
+*Trouvé*: French for "found", from *trouver*, the verb behind the medieval *trouvères*.
 
 Inside the project and on disk the name is spelled `Trouve`, without the accent, because accented file names are fragile.
 
@@ -240,8 +244,8 @@ You can also combine words. **Operators are typed in CAPITALS**, so a lowercase 
 - **Keeping up to date:** the index updates by itself when files change, and only changed files are read again. When the app starts, it catches up on anything that changed while it was closed.
 
 The index is stored in `~/Library/Application Support/Trouve/`.
-Deleting that folder (while the app is closed) just makes it build the index again (delete an
-old `Trouver` folder too, or it is copied again).
+To start the index over, choose **Index ▸ Rebuild Index**. Don't delete the folder: it also holds
+your databases' watched folders, smart folders and saved searches, and your reading shelves.
 
 ### Permissions
 The first time you watch a folder inside Documents, Desktop or Downloads, macOS asks whether Trouvé may access it. Click **Allow**.
