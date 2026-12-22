@@ -117,7 +117,7 @@ Trouvé shows them (case doesn't matter)."
   :type 'key)
 
 (defface consult-trouve-name
-  '((t :inherit consult-file))
+  '((t :inherit consult-highlight-match :weight bold))
   "Face for file names in the group titles.")
 
 (defface consult-trouve-match
@@ -222,17 +222,44 @@ A BookOrbit ebook has no folder."
     (concat (abbreviate-file-name (file-name-directory path))
             (if (> pages 0) (format " · %d pp." pages) ""))))
 
-(defun consult-trouve--title (path pages &optional name-only databases)
-  "Group title for PATH, a file with PAGES pages.
-With NAME-ONLY, just the file name (its folder is on its line instead).
+(defun consult-trouve--fit-folder (folder room)
+  "FOLDER (ending in a slash) cut to ROOM columns by dropping middle folders.
+The first folder and as many of the last ones as fit are kept:
+\"~/…/Novels/Austen/\"."
+  (if (<= (string-width folder) room)
+      folder
+    (let* ((parts (split-string (directory-file-name folder) "/"))
+           (first (pop parts))
+           (short nil))
+      (while (and parts (not short))
+        (pop parts)
+        (let ((try (concat (string-join (append (list first "…") parts) "/") "/")))
+          (when (<= (string-width try) room) (setq short try))))
+      (or short "…/"))))
+
+(defun consult-trouve--title (path pages &optional databases)
+  "Group title for PATH, a file with PAGES pages: its folder, name and page count.
+Middle folders are left out when the line would be too wide for the frame.
 DATABASES, when the search was over several, are the ones it is in."
-  (concat (propertize (consult-trouve--name path) 'face 'consult-trouve-name)
-          (unless name-only
-            (propertize (concat "  " (consult-trouve--where path pages))
-                        'face 'consult-trouve-folder))
-          (when databases
-            (propertize (concat "  [" (string-join databases ", ") "]")
-                        'face 'consult-trouve-database))))
+  (let* ((ebook (consult-trouve--ebook-p path))
+         (name (consult-trouve--name path))
+         (after (concat (cond (ebook "  BookOrbit")
+                              ((> pages 0) (format " · %d pp." pages)))
+                        (when databases
+                          (concat "  [" (string-join databases ", ") "]"))))
+         (count (length (cond (ebook "  BookOrbit")
+                              ((> pages 0) (format " · %d pp." pages)))))
+         ;; The 10 columns are for the lines Vertico draws around a title.
+         (folder (if ebook ""
+                   (consult-trouve--fit-folder
+                    (abbreviate-file-name (file-name-directory path))
+                    (- (frame-width) (string-width name) (string-width after) 10)))))
+    (concat (propertize folder 'face 'consult-trouve-folder)
+            (propertize name 'face 'consult-trouve-name)
+            (propertize (substring after 0 count) 'face 'consult-trouve-folder)
+            (propertize (substring after count) 'face 'consult-trouve-database)
+            ;; Invisible, so two files whose shortened titles read the same stay apart.
+            (propertize (concat " " path) 'invisible t))))
 
 (defun consult-trouve--format (lines)
   "Turn trouve-search output LINES into candidates, one per matching line."
@@ -247,13 +274,13 @@ DATABASES, when the search was over several, are the ones it is in."
                 (databases (and (car more) (split-string (car more) "\x1f" t)))
                 (props (list 'consult-trouve--path path
                              'consult-trouve--group
-                             (consult-trouve--title path pages (null parts) databases)
+                             (consult-trouve--title path pages databases)
                              'consult-trouve--type (consult-trouve--narrow-key path)))
                 ;; Invisible, so lines that read the same in two files stay apart.
                 (tag (propertize (concat " " path) 'invisible t)))
            (if (null parts)
                (push (apply #'propertize
-                            (concat "  " (propertize (consult-trouve--where path pages)
+                            (concat "  " (propertize "no matching text"
                                                      'face 'consult-trouve-folder)
                                     tag)
                             props)
