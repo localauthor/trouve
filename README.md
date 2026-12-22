@@ -9,7 +9,12 @@
 Inside the project and on disk the name is spelled `Trouve`, without the accent, because accented file names are fragile.
 
 A small Mac app for finding and reading your documents, in three panes:
-**watched folders** on the left, a **file list** in the middle, and a **Quick Look preview** on the right.
+**watched folders** on the left, a **file list**, and a **preview** below the list (or to its right).
+
+<p align="center">
+  <img src="docs/window.png" alt="Trouvé's window: folders, shelves and tags on the left, search results with excerpts at the top right, and the selected PDF with the matches highlighted below them">
+  <br><sub>An illustration of the window, with made-up files.</sub>
+</p>
 
 Your files stay where they are. Trouvé changes them only when you ask it to: renaming, moving to
 the Trash, dropping files onto the list, tagging, commenting, or highlighting a PDF. The index
