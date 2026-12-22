@@ -1,0 +1,329 @@
+import PDFKit
+import Quartz
+import SwiftUI
+import TrouveCore
+
+/// Right pane: a Quick Look preview of the selected file, with its details underneath.
+struct PreviewPane: View {
+    @Environment(WindowState.self) private var state
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)   // always fill the pane
+    }
+
+    @ViewBuilder private var content: some View {
+        if state.selection.count > 1 {
+            ContentUnavailableView("\(state.selection.count) items selected", systemImage: "doc.on.doc")
+        } else if let item = state.selectedItem, item.isFolder {
+            ContentUnavailableView(item.name, systemImage: "folder", description: Text(item.path))
+        } else if let item = state.selectedItem, EbookShelves.isEbook(item) {
+            EbookPreview(item: item)
+        } else if let item = state.selectedItem {
+            if state.preferences.previewBelow {
+                // Below the list: preview on the left, details on the right.
+                // In a narrow window the details take less room, so the preview keeps some.
+                GeometryReader { space in
+                    HStack(spacing: 0) {
+                        preview(of: item)
+                        if state.infoShown {
+                            Divider()
+                            ScrollView { FileInfo(item: item) }
+                                .frame(width: min(240, max(160, space.size.width * 0.4)))
+                        }
+                    }
+                }
+            } else {
+                // Right of the list: preview on top, details underneath.
+                VStack(spacing: 0) {
+                    preview(of: item)
+                    if state.infoShown {
+                        Divider()
+                        FileInfo(item: item)
+                    }
+                }
+            }
+        } else {
+            ContentUnavailableView("No Selection", systemImage: "doc",
+                                   description: Text("Select a file to preview it."))
+        }
+    }
+
+    /// PDFs get a real PDF viewer (so you can select and copy text); everything else uses Quick Look.
+    @ViewBuilder private func preview(of item: FileItem) -> some View {
+        if item.url.pathExtension.lowercased() == "pdf" {
+            VStack(spacing: 0) {
+                FindBar(find: state.pdfFind, noun: "PDF", focusRequest: state.findBoxRequest,
+                        focusChanged: { state.findBoxFocused = $0 })
+                Divider()
+                PDFPreview(url: item.url, find: state.pdfFind, session: state.session)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if state.preferences.previewAsText {
+            VStack(spacing: 0) {
+                FindBar(find: state.textFind, noun: "Text", focusRequest: state.findBoxRequest,
+                        focusChanged: { state.findBoxFocused = $0 }) { modeSwitch }
+                Divider()
+                TextPreview(item: item, db: state.session.db, find: state.textFind)
+            }
+        } else {
+            VStack(spacing: 0) {
+                HStack { modeSwitch; Spacer() }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.bar)
+                Divider()
+                QuickLookView(url: item.url)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    /// Preview | Text: Quick Look, or the file's indexed text, which you can search.
+    private var modeSwitch: some View {
+        Picker("Show", selection: Binding(get: { state.preferences.previewAsText },
+                                          set: { state.preferences.previewAsText = $0 })) {
+            Text("Preview").tag(false)
+            Text("Text").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.small)
+        .fixedSize()
+        .help("Show the file with Quick Look, or as plain text you can search")
+    }
+}
+
+/// Name, kind, size, pages, date, tags and location of a file.
+private struct FileInfo: View {
+    @Environment(WindowState.self) private var state
+    let item: FileItem
+    @State private var pageCount: Int?
+    /// Where you were when Trouvé last showed this PDF (see PageTracker).
+    @State private var lastPage: LastPage?
+
+    var body: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
+            row("Name", item.name)
+            row("Kind", item.kind)
+            row("Size", ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
+            if let pageCount { row("Pages", pageCount.formatted()) }
+            if let lastPage { row("Last page", lastPage.text(total: true)) }
+            row("Modified", item.modified.formatted(date: .abbreviated, time: .shortened))
+            GridRow {
+                Text("Tags").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                TagChips(item: item)
+            }
+            GridRow {
+                Text("Comments").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                CommentField(item: item)
+            }
+            GridRow {
+                Text("Where").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                Text(Self.folderPath(of: item.path)).lineLimit(3).truncationMode(.head)
+                    .help((item.path as NSString).deletingLastPathComponent)
+            }
+            GridRow {
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                Button("Reveal in Finder") { state.revealInFinder([item.id]) }
+                    .buttonStyle(.link)
+                    .help("Show this file in a Finder window (⇧⌘R)")
+            }
+        }
+        .task(id: item.path) {
+            // Only PDFs have a page count; reading it opens the file, so do it off the main thread.
+            pageCount = nil
+            guard item.url.pathExtension.lowercased() == "pdf" else { return }
+            let url = item.url
+            let count = await Task.detached(priority: .utility) {
+                CGPDFDocument(url as CFURL)?.numberOfPages
+            }.value
+            if !Task.isCancelled { pageCount = count }
+        }
+        .task(id: [item.path, String(state.session.readingRevision)]) {
+            let found = await state.session.lastPage(of: item.path)
+            if !Task.isCancelled { lastPage = found }
+        }
+        .font(.caption)
+        .textSelection(.enabled)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The file's folder as "Documents › Work › Reports": counted from the home
+    /// folder when it is inside it, otherwise from the top of the disk.
+    static func folderPath(of path: String) -> String {
+        let folder = (path as NSString).deletingLastPathComponent
+        let home = NSHomeDirectory()
+        var rest = folder
+        if folder == home { return "Home" }
+        if folder.hasPrefix(home + "/") { rest = String(folder.dropFirst(home.count + 1)) }
+        let parts = rest.split(separator: "/").map(String.init)
+        return parts.isEmpty ? folder : parts.joined(separator: " › ")
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            Text(value).lineLimit(3).truncationMode(.middle)
+        }
+    }
+}
+
+/// The file's Finder comment: click to type, Return or clicking away saves it through Finder.
+private struct CommentField: View {
+    @Environment(WindowState.self) private var state
+    let item: FileItem
+    @State private var saved = ""
+    @State private var text = ""
+    /// The file `saved` and `text` belong to (the selection can move on while you type).
+    @State private var shown: FileItem?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Comments", text: $text, prompt: Text("Add a comment"), axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...6)
+            .focused($focused)
+            .onSubmit { save() }
+            .onExitCommand { text = saved; focused = false }
+            .onChange(of: focused) { if !focused { save() } }
+            .help("Finder's comment for this file (Get Info ▸ Comments). Search finds it too.")
+            .task(id: item.path) {
+                save()   // what was typed for the file selected before
+                shown = nil
+                let url = item.url
+                let comment = await Task.detached(priority: .userInitiated) { FinderComment.read(url) }.value
+                guard !Task.isCancelled else { return }
+                saved = comment
+                text = comment
+                shown = item
+            }
+    }
+
+    private func save() {
+        let comment = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let file = shown, comment != saved else { return }
+        // Shown as saved at once; Finder is asked in the background, and if it can't save,
+        // the old comment comes back (if the file is still the one shown).
+        let previous = saved
+        saved = comment
+        text = comment
+        let indexer = state.session.indexer
+        Task {
+            if let problem = await FinderComment.write(comment, to: file.url) {
+                state.errorMessage = "Couldn't save the comment: \(problem)"
+                if shown?.path == file.path, saved == comment {
+                    saved = previous
+                    text = previous
+                }
+                return
+            }
+            indexer.updateComment(path: file.path, comment: comment)
+        }
+    }
+}
+
+/// Wraps macOS's Quick Look preview view so SwiftUI can show it.
+struct QuickLookView: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> QLPreviewView {
+        // The initializer is failable; fall back to the default style rather than crash.
+        let view = QLPreviewView(frame: .zero, style: .normal) ?? QLPreviewView()
+        view.autostarts = true
+        view.shouldCloseWithWindow = false
+        return view
+    }
+
+    func updateNSView(_ view: QLPreviewView, context: Context) {
+        if view.previewItem?.previewItemURL != url {
+            view.previewItem = url as NSURL
+        }
+    }
+
+    static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) {
+        view.close()
+    }
+}
+
+/// Apple's PDF viewer: scroll through pages, select text with the mouse, copy with ⌘C.
+/// Matches of the search are highlighted (see PDFFind.swift).
+///
+/// Opening a big PDF can take a while, so it's opened off the main thread; a small spinner
+/// shows if it takes longer than `spinnerDelay`. When the selection moves on before a PDF
+/// has opened, that PDF is dropped and never shown.
+struct PDFPreview: View {
+    let url: URL
+    let find: PDFFindModel
+    /// Where the last page you were on is kept (see PageTracker in Reading.swift).
+    let session: DatabaseSession
+    @State private var document: PDFDocument?
+    @State private var loading = false
+
+    private static let spinnerDelay: Duration = .milliseconds(150)
+
+    var body: some View {
+        PDFKitView(document: document, find: find, session: session) { document = $0 }
+            .overlay {
+                if loading { ProgressView().controlSize(.small) }
+            }
+            .task(id: url) {
+                document = nil
+                loading = false
+                let url = url
+                let spinner = Task { @MainActor in
+                    try? await Task.sleep(for: Self.spinnerDelay)
+                    if !Task.isCancelled { loading = true }
+                }
+                defer { spinner.cancel() }
+                let opened = await Task.detached(priority: .userInitiated) {
+                    OpenedPDF(document: PDFDocument(url: url))
+                }.value
+                guard !Task.isCancelled else { return }   // another file was selected meanwhile
+                loading = false
+                document = opened.document
+            }
+    }
+}
+
+/// Carries a PDF opened on a background thread back to the main thread, where it's
+/// only used from then on.
+private struct OpenedPDF: @unchecked Sendable {
+    let document: PDFDocument?
+}
+
+/// The PDFView itself. It only shows the document it's given; `PDFPreview` opens it.
+private struct PDFKitView: NSViewRepresentable {
+    let document: PDFDocument?
+    let find: PDFFindModel
+    let session: DatabaseSession
+    /// The view opened the file again, after another app changed it (see PDFMarks.swift).
+    let replaced: (PDFDocument) -> Void
+
+    func makeCoordinator() -> PageTracker { PageTracker() }
+
+    func makeNSView(context: Context) -> TrouvePDFView {
+        let view = TrouvePDFView()   // with Go to Page (see PDFReading.swift)
+        view.autoScales = true                       // fit the page width to the pane
+        view.displayMode = .singlePageContinuous
+        view.displaysPageBreaks = true
+        view.backgroundColor = .underPageBackgroundColor
+        find.pdfView = view
+        context.coordinator.watch(view)
+        view.documentReplaced = { [find] new in
+            replaced(new)
+            find.scheduleFind(immediately: true)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: TrouvePDFView, context: Context) {
+        if view.document !== document {
+            view.document = document
+            find.scheduleFind(immediately: true)   // highlight the search words in the new PDF
+            context.coordinator.show(document, session: session, find: find)   // at its last page
+        }
+        if find.pdfView !== view { find.pdfView = view }
+    }
+}

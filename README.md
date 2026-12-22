@@ -1,0 +1,334 @@
+# Trouvé
+
+*Trouvé*: French for "found", from *trouver*, the verb behind the medieval *trouvères*. (The app used to be called Three-Pane, then Trouver.)
+
+Inside the project and on disk the name is spelled `Trouve`, without the accent, because accented file names are fragile.
+
+A small Mac app for finding and reading your documents, in three panes:
+**watched folders** on the left, a **file list** in the middle, and a **Quick Look preview** on the right.
+
+Your files stay where they are. Trouvé changes them only when you ask it to: renaming, moving to
+the Trash, dropping files onto the list, tagging, commenting, or highlighting a PDF. The index
+stays on your Mac.
+
+It has full-text search with Boolean and proximity operators, Finder tags and comments, smart
+folders and saved searches, reading shelves, PDF highlights and notes, searchable EPUBs, several
+databases, an Emacs interface and optional [BookOrbit](https://github.com/bookorbit/bookorbit) support.
+
+## About this project
+
+I built Trouvé for my own use, and it is shaped around the way I work. I'm not a developer.
+Integrations with other apps and services are welcome as pull requests, but I can't promise
+support, fixes or a quick review. You're also free to fork it and make it your own.
+
+---
+
+## Building the app
+
+You need macOS 14 (Sonoma) or later and Apple's **Command Line Tools**. Full Xcode isn't needed.
+If you're not sure you have them, open **Terminal** and run:
+
+```bash
+xcode-select --install
+```
+
+(If it says they're already installed, you're fine.)
+
+Then, in Terminal, download the code and run the build script:
+
+```bash
+git clone https://github.com/localauthor/trouve.git
+cd trouve
+./build.sh
+```
+
+The first build takes a minute or two. When it finishes you'll have **`build/Trouvé.app`**.
+Open it with:
+
+```bash
+open build/Trouvé.app
+```
+
+You can also drag `Trouvé.app` into your Applications folder and open it from there like any other app.
+After changing the code, run `./build.sh` again. Quit the app first.
+
+There is no ready-made download: the app isn't notarized, so you build it yourself. To stop
+macOS asking for folder access again after every build, run `./make-signing-identity.sh` once
+first (it makes a certificate in your own keychain).
+
+The build is signed only for this Mac. If you copy `Trouvé.app` to another Mac, macOS will block it; build it there instead.
+
+---
+
+## Using it
+
+| To… | Do this |
+|---|---|
+| Watch a folder | Click **+ Add Folder** at the bottom of the sidebar (or **File ▸ Add Folder…**, ⇧⌘O) |
+| Stop watching a folder | Right-click it in the sidebar ▸ **Remove from Sidebar** (this doesn't touch the files) |
+| Browse subfolders | Click the ▸ triangle next to a folder in the sidebar (or use the keys below) |
+| See files | Click **All Files**, a folder or a subfolder. The list shows every file inside it, including deeper subfolders. |
+| See several folders at once | ⌘-click folders in the sidebar to add or remove them, or ⇧-click (or ⇧↓ / ⇧↑) for a range. The list shows the files of all selected folders together. |
+| Sort | Click a column heading (Name, Folder, Kind, Date Modified, Tags). Right-click the headings to hide or show columns; Folder shows the last two folders a file is in. Drag a divider to change a width; Hits, Kind and the dates stay narrow (point at a kind or date for the full one). |
+| Search | ⌘F (or ⌘L), then type. Results update as you type, best matches first, with highlighted snippets. A search lists at most 2,000 files; when more match, the status bar says so. |
+| Search with OR, NOT, phrases, NEAR | See **How search works** below |
+| Save a search | While searching, click the bookmark in the search box (or **Edit ▸ Save Search…**, ⌘S). It appears under **Saved Searches** in the sidebar; click it to run it again. Right-click it to rename it, replace it with the current search, or remove it. |
+| Add or remove tags | Right-click files ▸ **Tags…** (or ⌘T, or **Edit…** next to Tags in the preview). Tick or untick tags, or type a new one and press Return. With several files selected, a – means only some have that tag. These are real Finder tags. |
+| Add a Finder comment | Click **Comments** in the file's details, type, and press Return (or click away; Esc undoes). Trouvé saves it through Finder, so Get Info shows it too; the first time, macOS asks whether Trouvé may control Finder. The search box finds words in comments; `comment:` looks only there. |
+| Drag files to other apps | Drag files from the list into Finder, Mail, a document… |
+| Watch a folder by dragging | Drag folders from Finder onto the sidebar. (Files dropped on the sidebar are ignored.) |
+| Move files in | Drop files from Finder onto the file list to move them into the selected folder (⌥ to copy; ⌘Z undoes). With no single folder selected, Trouvé asks which. |
+| Search from any app | ⌥Space opens a quick search panel (change or turn off the key in Settings). |
+| Search only some folders | Select the folder(s) in the sidebar, then choose **This Folder** (or **These Folders**) in the search box's menu. Or search first, then click a folder in the sidebar: the search moves there (All Files: back to all folders) until you clear it. |
+| Clear the search | Esc, or the ⓧ in the search box |
+| Move the preview | Use the two buttons at the right of the toolbar, or **View ▸ Preview Below File List** (⌥⌘P). Drag the line between list and preview to resize; the size is remembered. |
+| Find the matches inside a PDF | While you search, the PDF in the preview highlights your search words and jumps to the first match. Use ‹ › above the PDF (or ⌘G / ⇧⌘G) to go through them. To find other words in that PDF, type them in the **Find in PDF** box above it (Return: next match; Esc: back to your search words). |
+| Read and search the text of other files | Above the preview of a Word, EPUB, Org, RTF or text file, switch from **Preview** to **Text** to see its text as Trouvé indexed it (plain, no formatting). Your search words are highlighted the same way as in a PDF, with ‹ ›, ⌘G / ⇧⌘G and a **Find in Text** box. Trouvé remembers which one you picked. |
+| Copy text from a PDF | PDFs open in a PDF viewer: drag across text and press ⌘C. (Other files use Quick Look, where copying may not work.) |
+| Open a file | Double-click, or ⌘O |
+| Show in Finder | ⇧⌘R, or right-click ▸ Reveal in Finder |
+| Read without the rest | **View ▸ Reading View** (⌃⌥R, or the glasses in the toolbar): only the preview shows. The same again brings back the sidebar, list and details as they were (Esc doesn't). ⌃⌥S there shows or hides just the sidebar, ⌃⌥I just the details. ⌘F there goes to the find box above the preview; ⌘L leaves Reading View and searches all folders. Each window has its own; Trouvé always opens in the normal view. |
+| Exclude folders | **Trouvé ▸ Settings… ▸ Excluded Folders** |
+| Start the index over | **Index ▸ Rebuild Index** |
+
+### Reading shelves
+
+**Reading** in the sidebar has your reading shelves: **Reading Now**, **Up next**, **Pile** and
+**Shelf** to start with. A shelf's name is a Finder tag, so tagging a file in Finder (or Emacs)
+puts it on the shelf too (capitals don't matter). A file is on one shelf at most. Trouvé only
+changes files in your watched folders: one dropped from elsewhere is left alone, and you're told.
+
+| To… | Do this |
+|---|---|
+| Put files on a shelf | Right-click ▸ **Reading** ▸ a shelf, or ⌃1, ⌃2… in shelf order (also in the **File** menu). Or drag them onto the shelf in the sidebar, or onto a shelf that's showing. The other shelves' tags come off. |
+| Take files off | Right-click ▸ **Reading** ▸ **Take Off Reading List** |
+| Covers or a list | The **Covers / List** switch in the toolbar while a shelf shows. Covers are the first page of a PDF (or an EPUB's cover); other files show their icon. |
+| Put a shelf in order | Drag covers (or rows in the list) before one another. The order is kept in the index; a file tagged elsewhere goes at the end until you move it. |
+| Add, rename or remove shelves | **Trouvé ▸ Settings… ▸ Reading**: each shelf's name and icon; drag to reorder. Renaming a shelf retags its files in your watched folders (after asking); removing one leaves its files' tags alone. Every database uses the same shelves. |
+| Go back to where you were | A PDF in the preview opens at the page you were on last time Trouvé showed it. Details shows **Last page** (p. 214 of 838 · 3 days ago), and covers show it too. Only Trouvé's preview counts (not PDF Expert), and while you search the preview follows the matches instead, without remembering their pages. |
+
+### BookOrbit ebooks
+
+If you keep ebooks on a [BookOrbit](https://github.com/bookorbit/bookorbit) server, Trouvé can
+show them next to your files. Only titles and authors are kept for searching, not the books' text; a book is downloaded only
+to hand it to Readest.
+
+| To… | Do this |
+|---|---|
+| Connect | **Trouvé ▸ Settings… ▸ BookOrbit**: the server's address and an API key (made in BookOrbit under **Settings ▸ You ▸ API keys**; a read-only key is enough to browse; opening books in Readest also needs its **Download books** permission, and linking a shelf to a collection needs a **Read and write** key). The key is kept in your keychain. |
+| Browse | The sidebar's **BookOrbit** section lists your Libraries, Smart Scopes and Collections. Click one to see its books as covers or a list (switch at the top right); the search box narrows them by title and author. The ↻ in the section header fetches the lists again. |
+| Read a book | Double-click it (or ↩) to open it in Readest, or right-click ▸ **Show in BookOrbit** (the book's page, in your browser). A book Readest doesn't have yet is downloaded and handed to it first. |
+| Put on a shelf | Right-click a book ▸ **Reading Shelf** ▸ a shelf. It appears on that shelf (and in All Folders searches, by title and author) next to your files; double-click opens it. It has no file, so Reveal, Tags, Rename and Trash don't apply; order it like any file. Kept in `bookorbit-shelf.json` (Application Support/Trouve); `trouve-search --shelf` lists these too. |
+| Search | Trouvé keeps a copy of your whole BookOrbit library (titles and authors only, in `bookorbit-catalog.json`), refreshed at launch and by **Index ▸ Refresh BookOrbit**. Searches in All Folders find books by title or author, shelved or not (first those with every word in the title, then your files, then the other books); `name:` and `author:` narrow it, and `type:bookorbit` lists only ebooks. Quick search (⌥Space) lists a couple of matching books too (⌥↩ reads, ⌘↩ shows in BookOrbit), and so does `trouve-search` (Emacs opens them in the BookOrbit reader). A shelved book BookOrbit no longer has is dimmed. |
+| Keep a shelf in step with a collection | **Settings ▸ Reading**, the collection menu on a shelf's row (you make the collections in BookOrbit; the API key must be **Read and write**). Both ways: books you put on the shelf join the collection, and books added to or removed from it in BookOrbit join or leave the shelf when the lists refresh. The first time, both sides are merged. Each collection can have one shelf. BookOrbit's reading statuses are never used. |
+
+
+| To… | Do this |
+|---|---|
+| Go to a page | ⌥⌘G in the PDF preview, then a page number or the page's printed label (`xii`, `214`) |
+| Highlight | Select text in the preview, then ⌃U (Edit ▸ Highlight Selection; change it in System Settings ▸ Keyboard ▸ Keyboard Shortcuts ▸ App Shortcuts), or right-click ▸ **Highlight** (or **Highlight in** ▸ a colour: yellow, green, blue, pink) |
+| Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ saves |
+| Note on the page | Right-click ▸ **Add Note Here…**; click a note to read or change it |
+| Remove one | Right-click it ▸ **Remove Highlight** / **Remove Note** |
+
+These are standard PDF highlights and notes, saved into the file at once, so PDF Expert and
+other apps show them. Trouvé adds them at the end of the file, as PDF Expert does, and never
+rewrites what's already there; each change adds about 1 KB. Before replacing the file it checks
+the new version (and runs `qpdf --check` if qpdf is installed); if anything's wrong, the file
+is left as it was. The first time Trouvé changes a PDF, a copy of the original is kept for 30
+days in `~/Library/Application Support/Trouve/Backups`. Encrypted, damaged, locked and
+read-only PDFs aren't changed: the right-click menu says why. When another app saves the PDF,
+the preview reloads where you were.
+
+The last page and a shelf's order follow a file you rename or move in Trouvé, not one
+moved in Finder (its shelf tag goes with it, though).
+
+### Databases
+
+Each database has its own watched folders, index, smart folders and saved searches, kept in
+`~/Library/Application Support/Trouve/Databases/<Name>.trouvedb`.
+
+| To… | Do this |
+|---|---|
+| Switch database | Click the database's name at the top of the sidebar, or **File ▸ Database** (⌃⌘1…9) |
+| Open a database in its own window | **File ▸ Database ▸ Open in New Window**, or hold ⌥ while choosing one |
+| Make, rename or delete one | **File ▸ Database ▸ New Database…** / **Manage Databases…** (deleting moves it to the Trash; the files in its folders stay where they are) |
+| Search every database | Choose **All Databases** in the search box's menu, or **Edit ▸ Search All Databases** (⌥⌘F). Each result shows which database it's in. |
+
+A database is indexed while a window shows it. The main one (first in the list, "Default"
+until you rename it) is always indexed while Trouvé runs, so Emacs search stays current.
+It can be renamed but not deleted.
+
+### Keyboard shortcuts
+All of these can be changed in **Trouvé ▸ Settings… (⌘,) ▸ Shortcuts**:
+- To add a key, click **+** next to an action and press the key combination you want (Esc cancels).
+- To remove a key, click the ⓧ on it.
+- **Restore Defaults** puts everything back.
+- If you give an action a key that another action already uses, the key is taken away from that action, and a note tells you.
+
+| Action | Default keys |
+|---|---|
+| **In the sidebar** | |
+| Next / previous folder | ↓ / ↑ · ⌃N / ⌃P |
+| Unfold folder (press again: go into its first subfolder) | → · ⌃F |
+| Fold folder (press again: go to its parent) | ← · ⌃B |
+| Unfold / fold everything inside | ⌥→ / ⌥← |
+| **Anywhere in the window** | |
+| Go to parent folder | ⌘↑ |
+| Next / previous folder (e.g. from the file list) | ⌥⌘↓ / ⌥⌘↑ |
+| Go to All Files | ⌘0 |
+| Move to sidebar / file list | ⌘1 / ⌘2 |
+| Move to next / previous pane (sidebar → list → search box) | Tab / ⇧Tab |
+| **In the file list** | |
+| Next / previous file | ⌃N / ⌃P (↓ / ↑ always work too) |
+| Quick Look | Space, or ⌘Y (↑ ↓ keep working while it's open) |
+| Rename | Return |
+| Move to Trash (never deleted outright; ⌘Z puts it back) | ⌘⌫ |
+
+A few notes:
+- **Inside a PDF** (after clicking into it), keys like Space and the arrows scroll the PDF. Only ⌘ shortcuts and Tab are used by Trouvé there.
+- **In the search box,** only shortcuts that use ⌘ (plus Tab) work. That way ⌃F, ⌃B and the arrows still move the cursor in the text, and ↓ jumps into the file list.
+- **Moving through files:** ↑ and ↓ in the file list are fixed. They're the list's own keys. ⌃N and ⌃P work the same way.
+- **⌘F after clicking into a PDF or text preview** goes to the find box above it; ⌘L always goes to the search box.
+- **⌘F in Reading View** goes to the find box above the preview. If the file has none (an ebook, or Quick Look), it leaves Reading View for the search box.
+- **Several folders selected:** the folder keys move from the folder you clicked last and select just one folder again.
+- **Menu shortcuts are fixed:** ⇧⌘O (add folder), ⌘F (search, or find in the preview you clicked into), ⌘L (always search, also from the preview and Reading View), ⌘G / ⇧⌘G (next / previous match in the preview), ⌘S (save search), ⌘O (open), ⌘Y (Quick Look), ⌘T (tags), ⇧⌘R (reveal), ⌃⌥R (Reading View), ⌃⌥S (sidebar), ⌃⌥I (details) and ⌥⌘P (preview position).
+- **System shortcuts win.** Some keys belong to macOS, like ⌃↑ (Mission Control) and ⌃← / ⌃→ (switching desktops). Those never reach the app, and Settings warns you if you pick one.
+
+### How search works
+- Every word you type must appear somewhere in the file's name, path, Finder tags, Finder comment or text.
+- The word you're still typing matches the start of words: `transl` finds *translation* and *translator*. After you type a space, that word must match exactly. A `*` at the end does the same on purpose: `transl*`.
+- Accents are ignored: `kosice` finds *Košice*, `resume` finds *résumé*.
+- There's no stemming: `run ` (with a space after it) doesn't find *running*. Use `run*` to find both.
+
+You can also combine words. **Operators are typed in CAPITALS**, so a lowercase *or* or *not* is just a word.
+
+| Type | Finds files… |
+|---|---|
+| `kafka translation` (or `kafka AND translation`) | with both words |
+| `translation OR translator` | with either word |
+| `kafka -draft` (or `kafka NOT draft`) | with *kafka* but not *draft* |
+| `-draft` | without *draft* |
+| `"short story"` | with these words next to each other, in this order |
+| `kafka NEAR prague` | with both words at most 10 words apart |
+| `kafka NEAR/3 prague` | …at most 3 words apart |
+| `(kafka OR kleist) prague` | parentheses group things |
+| `tag:urgent`, `tag:"to read"` | with that tag |
+| `name:report` | with *report* in the file name |
+| `text:kafka` | with *kafka* in the text (not just the name or folder) |
+| `comment:walden` | with *walden* in the Finder comment |
+| `path:teaching` | inside a folder called *teaching* (anywhere in the path) |
+| `-tag:old` | without that tag |
+| `type:pdf`, `type:org,md` (or `ext:`) | of these file types (also `word`, `text`, `md`, `html`, `rtf`, which cover their variants) |
+| `-type:epub` | not of this type |
+| `folder:reading` | folders instead of files: those whose name or path has the words (names first). Return opens one in the sidebar, or in Finder if it isn't in a watched folder. Words only; no operators. App only |
+| `after:2024`, `after:2024-03-15`, `after:30d` | modified on or after that date (or 30 days ago; also `w`, `m`, `y`) |
+| `before:2023-06`, `before:1y` | modified before that date |
+
+- OR holds tighter than the space: `kafka translation OR translator` means *kafka* and (*translation* or *translator*).
+- NEAR works between single words or quoted phrases, not groups.
+- If a search can't be run (for example `kafka OR -draft`), the status bar says why.
+- `type:`, `after:` and `before:` work alone too: `type:pdf after:30d` lists the PDFs changed in the last month, newest first.
+- Emacs (`trouve-search`) understands exactly the same searches.
+- Words with punctuation inside count as a phrase: `e-mail` finds *e-mail* and *e mail*.
+
+### What gets indexed
+- **Text is read from:** PDF, EPUB (with title and author), plain text and Markdown (and other text formats), RTF, Word (.doc/.docx), OpenDocument text and HTML. All other files can still be found by name, folder path and tags.
+- **Skipped:** hidden files, system files, applications, and `node_modules` and `__pycache__` folders are skipped. So is anything inside an excluded folder.
+- **Files over 100 MB:** listed by name, but their text isn't read.
+- **Long documents:** only the first 2 million characters of each file are indexed.
+- **Keeping up to date:** the index updates by itself when files change, and only changed files are read again. When the app starts, it catches up on anything that changed while it was closed.
+
+The index is stored in `~/Library/Application Support/Trouve/`.
+Deleting that folder (while the app is closed) just makes it build the index again (delete an
+old `Trouver` folder too, or it is copied again).
+
+### Permissions
+The first time you watch a folder inside Documents, Desktop or Downloads, macOS asks whether Trouvé may access it. Click **Allow**.
+
+---
+
+## Searching from Emacs
+
+`build.sh` also installs `trouve-search` in `~/.local/bin`. It searches the index
+read-only (safe while Trouvé is indexing), with the same syntax as the search box:
+
+    trouve-search "short story" -draft           # one line per file: path, kind, pages, excerpts
+    trouve-search --page paper.pdf "short story" # first page with a match
+    trouve-search --db Teaching kafka            # another database (the name Trouvé shows)
+    trouve-search --all kafka                    # every database
+    trouve-search --list-dbs                     # the databases' names, the main one first
+    trouve-search --shelf "up next"              # a reading shelf: path, kind, pages, last page, label, when
+    trouve-search --list-shelves                 # the shelves' names
+
+Without `--db` or `--all` it searches the main database. With `--all` or several `--db`, each
+line gets a fifth field: the databases the file is in (a file in several is listed once).
+Databases that aren't open in Trouvé are searched too, read-only; they aren't indexed until
+you open them, so their results can be out of date.
+
+That includes `type:pdf`, `-type:epub`, `after:30d` and `before:2023` (see **How search works**).
+Each excerpt has its page number for PDFs: Trouvé separates PDF pages with a form feed in
+the index (PDFs indexed before that are read again once, in the background).
+
+`emacs/consult-trouve.el` puts it in the minibuffer with consult:
+
+```elisp
+(use-package consult-trouve
+  :load-path "~/Repos/trouve/emacs"
+  :commands consult-trouve)
+```
+
+`M-x consult-trouve` shows results as you type, grouped by file, with up to 5 matching lines
+each. It searches the main database, or those in `consult-trouve-databases` (a list of names,
+or `'all`); `C-u M-x consult-trouve` asks which (several allowed, or All), and then each
+file's title shows the databases it's in. `p SPC`, `o SPC`, `e SPC`, `d SPC` narrow to PDFs, Org, EPUB, Word. Picking a line in a PDF opens in PDF Expert at that
+page (Emacs presses Go to Page, so it needs Accessibility permission the first
+time); text files open in Emacs at that line; other files open in their default app.
+
+`M-x consult-trouve-shelf` asks for a shelf and lists its files (in the order you put them)
+with their last page; picking a PDF opens it in PDF Expert at that page.
+
+## The code (in `Sources/Trouve/`)
+
+| File | What it does |
+|---|---|
+| `TrouveApp.swift` | Starts the app; window, menus, keyboard shortcuts, big Quick Look panel |
+| `AppModel.swift`, `WindowState.swift` | The app's "brain": open databases and settings; each window's selection, list, search and file actions |
+| `ContentView.swift` | Arranges the panes (preview right or below) and tracks which pane has the keyboard |
+| `SidebarView.swift` | Left pane: All Files, the folder tree, saved searches; folders can be dropped here |
+| `FolderTree.swift` | Which subfolders each folder has, and which are unfolded |
+| `Shortcuts.swift` | Keyboard shortcuts: the list of actions, their default keys, and the code that catches key presses |
+| `WindowState+Navigation.swift` | What each keyboard action does (moving through folders, folding, switching panes) |
+| `FileListView.swift` | Middle pane: table (rows can be dragged out), search box, status bar, rename sheet |
+| `TagEditor.swift` | Adding and removing Finder tags, and the Tags window |
+| `Reading.swift` | Reading shelves: placing files, the sidebar rows, the cover grid, remembering the last page |
+| `ReadingSettings.swift` | Settings ▸ Reading: adding, renaming (and retagging) and ordering shelves |
+| `BookOrbitClient.swift` | BookOrbit's API: lists, books, covers, and the fingerprint Readest opens a book by; the API key in the keychain |
+| `BookOrbit.swift` | The BookOrbit settings, lists and books for every window; opening a book in Readest or the browser |
+| `BookOrbitViews.swift` | The sidebar's BookOrbit section, the covers of a list, Settings ▸ BookOrbit |
+| `FinderComment.swift` | Reading Finder comments, and saving them through Finder |
+| `SavedSearches.swift` | Saved searches: storing them, running them, the sidebar rows |
+| `PreviewPane.swift` | Preview pane (right or below): Quick Look preview and file details |
+| `PDFFind.swift` | Highlighting search matches inside a PDF preview |
+| `PDFReading.swift` | The preview's PDF view: Go to Page, and the Highlight and note commands |
+| `PDFMarks.swift` | Highlights and notes in the preview: the menus, the note editor, saving, watching the file |
+| `TextPreview.swift` | The Text view of other files, and highlighting search matches in it |
+| `FindBar.swift` | The find bar above a PDF or text preview |
+| `SettingsView.swift` | Settings window: Shortcuts and Excluded Folders tabs |
+| `WatchedFolder.swift` | Remembering watched folders (security-scoped bookmarks) |
+| `Indexer.swift` | Background indexing: finds new/changed/deleted files |
+| `TextExtractor.swift` | Pulls text out of PDF, EPUB, Word, RTF, HTML, text files |
+| `FolderWatcher.swift` | Listens for file changes (FSEvents) |
+| `QueryParser.swift` | Turns what you type (OR, NOT, NEAR, "phrases", tag:…) into a database search |
+| `IndexDatabase.swift` | The SQLite full-text index (FTS5) |
+| `PDFObjects.swift`, `PDFStructure.swift`, `PDFUpdate.swift` | A small PDF reader and the appending writer that saves highlights and notes, with its checks and backups |
+| `SQLiteConnection.swift` | Small helper for talking to SQLite |
+
+Other files: `Package.swift` (build settings), `Info.plist` (app name and permissions text) and `build.sh` (makes the .app).
+
+## License
+
+Copyright © 2026 Grant Rosson.
+
+Trouvé is free software, released under the [GNU General Public License, version 3](LICENSE).
+It comes with no warranty.

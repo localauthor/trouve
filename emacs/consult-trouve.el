@@ -1,0 +1,532 @@
+;;; consult-trouve.el --- Search Trouvé's index with consult  -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Grant Rosson
+;; SPDX-License-Identifier: GPL-3.0-only
+;; Package-Requires: ((emacs "28.1") (consult "2.0"))
+;; Version: 0.4
+
+;;; Commentary:
+
+;; Full-text search over the files Trouvé has indexed, from the minibuffer.
+;; Results come live as you type, grouped by file: under each file's name
+;; are up to `consult-trouve-lines' lines around the matches, with the page
+;; number for PDFs.  The search syntax is the same as in Trouvé's search
+;; box ("short story", kafka NEAR prague, -draft, name:report, tag:x ...),
+;; including:
+;;
+;;   type:pdf  type:org,md  -type:epub     file types (also word, text, html)
+;;   after:2024  after:2024-03-15  after:30d   modified on/after (d w m y ago)
+;;   before:2023-06  before:1y               modified before
+;;
+;; Databases: it searches Trouvé's main database, or the ones in
+;; `consult-trouve-databases'.  With a prefix argument (C-u M-x
+;; consult-trouve) it asks which to search, several allowed, or "All".
+;; When the results come from several databases, each file's title says
+;; which ones it is in.
+;;
+;; Narrowing: type "p SPC" for PDFs, "o SPC" Org, "e SPC" EPUB, "d SPC"
+;; Word, at the start of the input (see `consult-trouve-narrow').
+;;
+;; Picking a line:
+;;  - in a PDF: opens it in PDF Expert (`consult-trouve-pdf-app') at that
+;;    page.  This presses Go to Page (Option-Command-G) for you, so Emacs
+;;    needs Accessibility permission (System Settings > Privacy & Security).
+;;  - in a text file (`consult-trouve-emacs-extensions'): opens it in Emacs
+;;    at that line.
+;;  - anything else opens in its default app.
+;;
+;; Reading shelves: M-x consult-trouve-shelf asks for a shelf (those set
+;; in Trouvé's Settings > Reading) and lists its files, in the order you
+;; put them in Trouvé, with the last page Trouvé showed.  Picking a PDF
+;; opens it there.
+;;
+;; Needs the `trouve-search' program, which build.sh puts in ~/.local/bin.
+;;
+;;   (use-package consult-trouve
+;;     :load-path "~/Repos/trouve/emacs"
+;;     :commands (consult-trouve consult-trouve-shelf))
+
+;;; Code:
+
+(require 'consult)
+(require 'subr-x)
+(require 'seq)
+
+(defgroup consult-trouve nil
+  "Search Trouvé's index with consult."
+  :group 'consult
+  :prefix "consult-trouve-")
+
+(defcustom consult-trouve-program
+  (or (executable-find "trouve-search")
+      (executable-find "trouver-search")   ; its name before the app was Trouvé
+      (expand-file-name "~/.local/bin/trouve-search"))
+  "Path of the trouve-search program."
+  :type 'file)
+
+(defcustom consult-trouve-limit 100
+  "Most files to show."
+  :type 'integer)
+
+(defcustom consult-trouve-lines 5
+  "Most matching lines to show under each file."
+  :type 'integer)
+
+(defcustom consult-trouve-folders nil
+  "Only search inside these folders.  nil searches everything Trouvé indexes."
+  :type '(repeat directory))
+
+(defcustom consult-trouve-databases nil
+  "Which of Trouvé's databases to search.
+nil: the main one.  `all': every one.  Or a list of their names, as
+Trouvé shows them (case doesn't matter)."
+  :type '(choice (const :tag "The main database" nil)
+                 (const :tag "All databases" all)
+                 (repeat :tag "These databases" string)))
+
+(defcustom consult-trouve-pdf-app "PDF Expert"
+  "Mac app that opens PDF results."
+  :type 'string)
+
+(defcustom consult-trouve-emacs-extensions
+  '("txt" "text" "md" "markdown" "org" "tex" "bib" "el" "rst" "adoc"
+    "csv" "tsv" "json" "yaml" "yml" "xml" "html" "htm" "log")
+  "File extensions that open in Emacs rather than in another app."
+  :type '(repeat string))
+
+(defcustom consult-trouve-narrow
+  '((?p "PDF" "pdf")
+    (?o "Org" "org")
+    (?e "EPUB" "epub")
+    (?d "Word" "doc" "docx"))
+  "Narrowing keys: (KEY NAME EXTENSION...)."
+  :type '(repeat (cons character (cons string (repeat string)))))
+
+(defcustom consult-trouve-pdf-search t
+  "When non-nil, also put the matched word in the PDF app's search box."
+  :type 'boolean)
+
+(defface consult-trouve-name
+  '((t :inherit consult-file))
+  "Face for file names in the group titles.")
+
+(defface consult-trouve-match
+  '((t :inherit consult-highlight-match))
+  "Face for matches in the lines.")
+
+(defface consult-trouve-page
+  '((t :inherit consult-line-number))
+  "Face for page numbers.")
+
+(defface consult-trouve-folder
+  '((t :inherit shadow))
+  "Face for the folder and page count in the group titles.")
+
+(defface consult-trouve-database
+  '((t :inherit consult-key))
+  "Face for the database names in the group titles.")
+
+(defvar consult-trouve--history nil)
+
+(defvar consult-trouve--query nil
+  "The search text the current results are for.")
+
+(defvar consult-trouve--databases nil
+  "The databases this search is over, as in `consult-trouve-databases'.")
+
+;;;; Running trouve-search
+
+(defun consult-trouve--builder (input)
+  "Command line for INPUT, the search text.
+INPUT goes to trouve-search whole: `consult--command-split' would take
+Trouvé's -word exclusions for command-line options."
+  (let ((query (string-trim (substring-no-properties input))))
+    (unless (string-empty-p query)
+      (setq consult-trouve--query query)
+      (append (list consult-trouve-program
+                    "--limit" (number-to-string consult-trouve-limit)
+                    "--lines" (number-to-string consult-trouve-lines))
+              (consult-trouve--database-args consult-trouve--databases)
+              (mapcan (lambda (dir) (list "--in" (expand-file-name dir)))
+                      consult-trouve-folders)
+              (list "--" query)))))
+
+(defun consult-trouve--database-args (databases)
+  "trouve-search options for DATABASES (see `consult-trouve-databases')."
+  (cond ((eq databases 'all) (list "--all"))
+        ((consp databases) (mapcan (lambda (name) (list "--db" name)) databases))))
+
+(defun consult-trouve--ask-databases ()
+  "Ask which databases to search: several names, or \"All\"."
+  (let* ((names (consult-trouve--lines "--list-dbs"))
+         (chosen (completing-read-multiple
+                  "Search databases (comma between them): " (cons "All" names) nil t)))
+    (cond ((or (null chosen) (member "All" chosen)) 'all)
+          (t chosen))))
+
+(defun consult-trouve--lines (&rest args)
+  "Output lines of trouve-search run with ARGS."
+  (with-temp-buffer
+    (when (eq 0 (apply #'call-process consult-trouve-program nil '(t nil) nil args))
+      (split-string (buffer-string) "\n" t))))
+
+;;;; Results
+
+(defun consult-trouve--highlight (text)
+  "Turn the \\1 ... \\2 marks in TEXT into faces."
+  (let ((in-match nil)
+        (out nil))
+    (dolist (part (split-string text "[\1\2]"))
+      (push (if in-match (propertize part 'face 'consult-trouve-match) part) out)
+      (setq in-match (not in-match)))
+    (apply #'concat (nreverse out))))
+
+(defvar consult-trouve--ebook-titles (make-hash-table :test #'equal)
+  "Titles of the BookOrbit ebooks seen in results, by their \"bookorbit:ID\" path.")
+
+(defun consult-trouve--ebook-p (path)
+  "Whether PATH names a BookOrbit ebook (it has no file)."
+  (string-prefix-p "bookorbit:" path))
+
+(defun consult-trouve--remember-ebook (path kind)
+  "Note the title in KIND (\"BookOrbit ebook: Title\") of the ebook PATH."
+  (when (and (consult-trouve--ebook-p path) (string-match "\\`[^:]*: \\(.*\\)\\'" kind))
+    (puthash path (match-string 1 kind) consult-trouve--ebook-titles)))
+
+(defun consult-trouve--name (path)
+  "The name to show for PATH: a file's name, or an ebook's title."
+  (if (consult-trouve--ebook-p path)
+      (or (gethash path consult-trouve--ebook-titles) path)
+    (file-name-nondirectory path)))
+
+(defun consult-trouve--narrow-key (path)
+  "Narrowing key for the type of PATH, or nil."
+  (let ((ext (downcase (or (file-name-extension path) ""))))
+    (car (seq-find (lambda (entry) (member ext (cddr entry))) consult-trouve-narrow))))
+
+(defun consult-trouve--where (path pages)
+  "PATH's abbreviated folder, with its page count when PAGES > 0.
+A BookOrbit ebook has no folder."
+  (if (consult-trouve--ebook-p path)
+      "BookOrbit"
+    (concat (abbreviate-file-name (file-name-directory path))
+            (if (> pages 0) (format " · %d pp." pages) ""))))
+
+(defun consult-trouve--title (path pages &optional name-only databases)
+  "Group title for PATH, a file with PAGES pages.
+With NAME-ONLY, just the file name (its folder is on its line instead).
+DATABASES, when the search was over several, are the ones it is in."
+  (concat (propertize (consult-trouve--name path) 'face 'consult-trouve-name)
+          (unless name-only
+            (propertize (concat "  " (consult-trouve--where path pages))
+                        'face 'consult-trouve-folder))
+          (when databases
+            (propertize (concat "  [" (string-join databases ", ") "]")
+                        'face 'consult-trouve-database))))
+
+(defun consult-trouve--format (lines)
+  "Turn trouve-search output LINES into candidates, one per matching line."
+  (let (result)
+    (dolist (line lines (nreverse result))
+      (pcase (split-string line "\t")
+        ;; A fifth field, when several databases were searched: the ones the file is in.
+        (`(,path ,kind ,pages ,excerpts . ,more)
+         (consult-trouve--remember-ebook path kind)
+         (let* ((pages (string-to-number pages))
+                (parts (split-string excerpts "\x1e" t))
+                (databases (and (car more) (split-string (car more) "\x1f" t)))
+                (props (list 'consult-trouve--path path
+                             'consult-trouve--group
+                             (consult-trouve--title path pages (null parts) databases)
+                             'consult-trouve--type (consult-trouve--narrow-key path)))
+                ;; Invisible, so lines that read the same in two files stay apart.
+                (tag (propertize (concat " " path) 'invisible t)))
+           (if (null parts)
+               (push (apply #'propertize
+                            (concat "  " (propertize (consult-trouve--where path pages)
+                                                     'face 'consult-trouve-folder)
+                                    tag)
+                            props)
+                     result)
+             (dolist (part parts)
+               (pcase-let* ((`(,page ,label ,text) (split-string part "\x1f"))
+                            (page (string-to-number page)))
+                 (push (apply #'propertize
+                              (concat (if (> page 0)
+                                          (propertize (format "%6s  " (concat "p." label))
+                                                      'face 'consult-trouve-page)
+                                        "  ")
+                                      (consult-trouve--highlight text)
+                                      tag)
+                              'consult-trouve--page page
+                              'consult-trouve--label label
+                              'consult-trouve--excerpt text
+                              props)
+                       result))))))))))
+
+(defun consult-trouve--group (cand transform)
+  "Group CAND under its file; with TRANSFORM, the line itself."
+  (if transform cand (get-text-property 0 'consult-trouve--group cand)))
+
+(defun consult-trouve--narrow-p (cand)
+  "Whether CAND is of the type narrowed to."
+  (eq (get-text-property 0 'consult-trouve--type cand) consult--narrow))
+
+;;;; Opening a result
+
+(defconst consult-trouve--goto-page-script "
+on run argv
+  set thePage to item 1 of argv
+  set theName to item 2 of argv
+  set theTerm to item 4 of argv
+  tell application (item 3 of argv) to activate
+  tell application \"System Events\"
+    -- Wait (up to 10 s) until the app is in front,
+    repeat 50 times
+      try
+        if frontmost of application process (item 3 of argv) then exit repeat
+      end try
+      delay 0.2
+    end repeat
+    -- then (up to 3 s) for the file's window, if its title has the file name.
+    repeat 15 times
+      try
+        if name of front window of application process (item 3 of argv) contains theName then exit repeat
+      end try
+      delay 0.2
+    end repeat
+    delay 0.5
+    -- Go to the page first, then put the word in the search box without pressing
+    -- Return, so the search lists the hits but doesn't jump away from the page.
+    if (item 5 of argv) is not \"1\" then
+      keystroke \"g\" using {option down, command down}
+      delay 0.5
+      keystroke thePage
+      keystroke return
+      delay 0.6
+    end if
+    if theTerm is not \"\" then
+      keystroke \"f\" using {command down}
+      delay 0.4
+      keystroke \"a\" using {command down}
+      keystroke theTerm
+    end if
+  end tell
+end run"
+  "AppleScript that searches for a word and presses Go to Page in the PDF app.")
+
+(defun consult-trouve--goto-page (path page label &optional term)
+  "Turn the PDF app's window for PATH to PAGE, then put TERM in its search box.
+PAGE is the physical page number; LABEL is its printed label (\"xii\",
+\"36\"), which is what PDF Expert's Go to Page expects.
+If macOS refuses (no Accessibility permission, say), the error is shown
+in the echo area and kept in the buffer *consult-trouve*."
+  (unless (and (eql page 1) (not term))
+    (let ((name (file-name-nondirectory path))
+          (log (get-buffer-create " *consult-trouve-osascript*")))
+      (with-current-buffer log (erase-buffer))
+      (message "Opening %s at page %s" name label)
+      (make-process
+       :name "consult-trouve-page"
+       :buffer log
+       :command (list "osascript" "-e" consult-trouve--goto-page-script
+                      label (file-name-base path) consult-trouve-pdf-app (or term "")
+                      (number-to-string page))
+       :connection-type 'pipe
+       :noquery t
+       :sentinel
+       (lambda (proc _event)
+         (when (memq (process-status proc) '(exit signal))
+           (let ((output (with-current-buffer log (string-trim (buffer-string)))))
+             (unless (eq (process-exit-status proc) 0)
+               (with-current-buffer (get-buffer-create "*consult-trouve*")
+                 (goto-char (point-max))
+                 (insert (format-time-string "%F %T ") name " p." label ": " output "\n"))
+               (message "Couldn't turn %s to page %s: %s" name label output)))))))))
+
+(defun consult-trouve--search-term (excerpt query)
+  "The word to search for in the PDF app: EXCERPT's match, else QUERY's first term."
+  (when consult-trouve-pdf-search
+    (if (and excerpt (string-match "\1\\([^\2]+\\)\2" excerpt))
+        (match-string 1 excerpt)
+      (and query (car (consult-trouve--lines "--terms" "--" query))))))
+
+(defun consult-trouve--open-pdf (path page label query &optional excerpt)
+  "Open PATH in the PDF app at PAGE (printed LABEL), searching for EXCERPT's match.
+When PAGE is 0 (a PDF Trouvé hasn't read again since it began storing
+pages), look for the first page that matches QUERY.  That can take a
+while in a big PDF, so it runs in the background and the page turns once
+it is known."
+  (call-process "open" nil 0 nil "-a" consult-trouve-pdf-app path)
+  (cond
+   ((and page (> page 0))
+    (consult-trouve--goto-page path page label
+                                (consult-trouve--search-term excerpt query)))
+   (query
+    (let ((name (file-name-nondirectory path))
+          (output "")
+          (err (make-pipe-process :name "consult-trouve-find-page-err"
+                                  :noquery t :filter #'ignore)))
+      (message "Finding the page in %s…" name)
+      (make-process
+       :name "consult-trouve-find-page"
+       :command (list consult-trouve-program "--page" path "--" query)
+       :connection-type 'pipe
+       :noquery t
+       :stderr err
+       :filter (lambda (_proc chunk) (setq output (concat output chunk)))
+       :sentinel
+       (lambda (proc _event)
+         (when (memq (process-status proc) '(exit signal))
+           (delete-process err)
+           ;; The output is "page TAB label".
+           (pcase-let ((`(,page ,label) (split-string (string-trim output) "\t")))
+             (if (and (eq (process-exit-status proc) 0)
+                      page label (string-match-p "\\`[0-9]+\\'" page))
+                 (consult-trouve--goto-page path (string-to-number page) label
+                                             (consult-trouve--search-term excerpt query))
+               (message nil))))))))))
+
+(defun consult-trouve--words-regexp (text)
+  "Regexp for the words of TEXT, allowing any punctuation, space or line break
+between them (a phrase in the search comes without its punctuation)."
+  (mapconcat #'regexp-quote (split-string text "[^[:alnum:]]+" t) "[^[:alnum:]]+"))
+
+(defun consult-trouve--open-in-emacs (path excerpt query)
+  "Visit PATH and go to EXCERPT's match, or else the first match of QUERY."
+  (find-file path)
+  (let ((case-fold-search t)
+        (tries nil)
+        found)
+    ;; The match with the words after it, then fewer of them, then the search terms.
+    (when (and excerpt (string-match "\1\\([^\2]*\\)\2\\([^\1…]*\\)" excerpt))
+      (let ((hit (match-string 1 excerpt))
+            (after (split-string (match-string 2 excerpt))))
+        (dolist (n '(6 3 0))
+          (push (string-join (cons hit (seq-take after n)) " ") tries))
+        (setq tries (nreverse tries))))
+    (when query
+      (setq tries (append tries (consult-trouve--lines "--terms" "--" query))))
+    (save-restriction
+      (widen)
+      (save-excursion
+        (while (and tries (not found))
+          (goto-char (point-min))
+          (when (re-search-forward (consult-trouve--words-regexp (pop tries)) nil t)
+            (setq found (match-beginning 0))))))
+    (when found
+      (goto-char found)
+      (recenter))))
+
+(defun consult-trouve--open-ebook (path)
+  "Open the BookOrbit ebook PATH (\"bookorbit:ID\") on its BookOrbit page."
+  (let ((url (car (consult-trouve--lines "--ebook-url" path))))
+    (if url (browse-url url) (user-error "Trouvé doesn't know the BookOrbit server (open Trouvé once)"))))
+
+(defun consult-trouve--open (cand)
+  "Open the file of CAND at its line."
+  (let* ((path (get-text-property 0 'consult-trouve--path cand))
+         (page (get-text-property 0 'consult-trouve--page cand))
+         (label (get-text-property 0 'consult-trouve--label cand))
+         (excerpt (get-text-property 0 'consult-trouve--excerpt cand))
+         (ext (downcase (or (file-name-extension path) ""))))
+    (cond
+     ((consult-trouve--ebook-p path) (consult-trouve--open-ebook path))
+     ((equal ext "pdf") (consult-trouve--open-pdf path page label consult-trouve--query excerpt))
+     ((member ext consult-trouve-emacs-extensions)
+      (consult-trouve--open-in-emacs path excerpt consult-trouve--query))
+     (t (call-process "open" nil 0 nil path)))))
+
+;;;; Command
+
+;;;###autoload
+(defun consult-trouve (&optional initial databases)
+  "Search the files Trouvé has indexed, starting with INITIAL.
+DATABASES says which of Trouvé's databases (see
+`consult-trouve-databases', which is used when it is nil).  With a
+prefix argument, ask which."
+  (interactive
+   (list nil (and current-prefix-arg
+                  (progn
+                    (unless (file-executable-p consult-trouve-program)
+                      (user-error "Can't find trouve-search (see `consult-trouve-program')"))
+                    (consult-trouve--ask-databases)))))
+  (unless (file-executable-p consult-trouve-program)
+    (user-error "Can't find trouve-search (see `consult-trouve-program')"))
+  (setq consult-trouve--query nil
+        consult-trouve--databases (or databases consult-trouve-databases))
+  (let ((cand (consult--read
+               (consult--process-collection #'consult-trouve--builder
+                 :transform (consult--async-transform #'consult-trouve--format))
+               :prompt "Trouvé: "
+               :lookup #'consult--lookup-member
+               :group #'consult-trouve--group
+               :narrow (list :predicate #'consult-trouve--narrow-p
+                             :keys (mapcar (lambda (entry) (cons (car entry) (cadr entry)))
+                                           consult-trouve-narrow))
+               :initial initial
+               :require-match t
+               :category 'consult-trouve
+               :history '(:input consult-trouve--history)
+               :sort nil)))
+    (when cand (consult-trouve--open cand))))
+
+;;;; Reading shelves
+
+(defun consult-trouve--shelves ()
+  "The titles of Trouvé's reading shelves, as set in its Settings."
+  (mapcar (lambda (line) (car (split-string line "\t")))
+          (consult-trouve--lines "--list-shelves")))
+
+(defun consult-trouve--ago (seconds)
+  "How long ago SECONDS (since 1970) was, in days."
+  (let ((days (floor (- (float-time) seconds) 86400)))
+    (cond ((< days 1) "today")
+          ((= days 1) "yesterday")
+          (t (format "%d days ago" days)))))
+
+(defun consult-trouve--shelf-candidates (shelf)
+  "The files on SHELF as candidates.
+They come from the main database, or the first of `consult-trouve-databases'."
+  (let ((db (and (consp consult-trouve-databases) (list "--db" (car consult-trouve-databases)))))
+    (mapcar
+     (lambda (line)
+       ;; path TAB kind TAB pages TAB last page TAB its label TAB when
+       (pcase-let ((`(,path ,kind ,pages ,page ,label ,when) (split-string line "\t")))
+         (consult-trouve--remember-ebook path kind)
+         (let ((page (and page (not (string-empty-p page)) (string-to-number page))))
+           (propertize
+            (concat (propertize (consult-trouve--name path) 'face 'consult-trouve-name)
+                    (when page
+                      (propertize (format "  p. %s · %s" label (consult-trouve--ago (string-to-number when)))
+                                  'face 'consult-trouve-page))
+                    (propertize (concat "  " (consult-trouve--where path (string-to-number pages)))
+                                'face 'consult-trouve-folder))
+            'consult-trouve--path path
+            'consult-trouve--page page
+            'consult-trouve--label label))))
+     (apply #'consult-trouve--lines "--shelf" shelf db))))
+
+;;;###autoload
+(defun consult-trouve-shelf (shelf)
+  "Pick a file on one of Trouvé's reading shelves, SHELF, and open it.
+A PDF opens at the last page Trouvé showed."
+  (interactive
+   (progn
+     (unless (file-executable-p consult-trouve-program)
+       (user-error "Can't find trouve-search (see `consult-trouve-program')"))
+     (list (completing-read "Shelf: " (consult-trouve--shelves) nil t))))
+  (let ((candidates (consult-trouve--shelf-candidates shelf)))
+    (unless candidates (user-error "Nothing on %s" shelf))
+    (let ((cand (consult--read candidates
+                               :prompt (format "%s: " shelf)
+                               :lookup #'consult--lookup-member
+                               :require-match t
+                               :category 'consult-trouve
+                               :sort nil)))
+      (when cand
+        (setq consult-trouve--query nil)
+        (consult-trouve--open cand)))))
+
+(provide 'consult-trouve)
+;;; consult-trouve.el ends here
