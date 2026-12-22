@@ -4,10 +4,11 @@
 
 # Trouvé
 
-Trouvé is a Mac app for finding and reading the documents you already have. Point it at your
-folders of PDFs, ebooks, notes and Word files, and it searches the full text of all of them as you
-type and shows the matches in context. Pick a PDF and it opens in the same window, at the first
-match. Trouvé also keeps track of what you're reading now and what you want to read next.
+Trouvé is a Mac app for browsing, searching and reading your own documents. Add your folders of
+PDFs, ebooks, notes and Word files and browse them in one list. Keep separate collections, such as
+work and personal, in separate databases. Search their full text as you type, with each match shown
+in context. Then read a PDF right there in the same window, opened at the first match, and keep
+track of what you're reading now and next.
 
 The window has three panes: **watched folders** on the left, a **file list**, and a **preview** below the list (or to its right).
 
