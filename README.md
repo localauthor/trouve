@@ -36,7 +36,19 @@ I built Trouvé for my own use, and it is shaped around the way I work. I'm not 
 Integrations with other apps and services are welcome as pull requests, but I can't promise
 support, fixes or a quick review. You're also free to fork it and make it your own.
 
+**Use it at your own risk.** Trouvé is an early version and comes with no warranty. It can move,
+rename, tag and trash files, and write highlights into PDFs, when you ask it to. Keep backups of
+anything you care about.
+
 ---
+
+## Downloading the app
+
+Ready-made versions, when there are any, are on the
+[Releases page](https://github.com/localauthor/trouve/releases). They're early releases, signed and
+notarized by Apple, for macOS 14 (Sonoma) or later. Unzip the download and drag `Trouvé.app` into
+your Applications folder. The command-line search for Emacs isn't in the download; for that, build
+the app yourself.
 
 ## Building the app
 
@@ -67,9 +79,8 @@ open build/Trouvé.app
 You can also drag `Trouvé.app` into your Applications folder and open it from there like any other app.
 After changing the code, run `./build.sh` again. Quit the app first.
 
-There is no ready-made download: the app isn't notarized, so you build it yourself. To stop
-macOS asking for folder access again after every build, run `./make-signing-identity.sh` once
-first (it makes a certificate in your own keychain).
+To stop macOS asking for folder access again after every build, run `./make-signing-identity.sh`
+once first (it makes a certificate in your own keychain).
 
 The build is signed only for this Mac. If you copy `Trouvé.app` to another Mac, macOS will block it; build it there instead.
 
@@ -339,7 +350,7 @@ with their last page; picking a PDF opens it in PDF Expert at that page.
 | `PDFObjects.swift`, `PDFStructure.swift`, `PDFUpdate.swift` | A small PDF reader and the appending writer that saves highlights and notes, with its checks and backups |
 | `SQLiteConnection.swift` | Small helper for talking to SQLite |
 
-Other files: `Package.swift` (build settings), `Info.plist` (app name and permissions text) and `build.sh` (makes the .app).
+Other files: `Package.swift` (build settings), `Info.plist` (app name and permissions text), `build.sh` (makes the .app) and `release.sh` (makes the signed and notarized download, with `Trouve.entitlements`).
 
 ## License
 
