@@ -10,11 +10,6 @@ if security find-identity -p codesigning 2>/dev/null | grep -qF "\"$NAME\""; the
     exit 0
 fi
 
-if security find-identity -p codesigning 2>/dev/null | grep -qF '"Trouver Local Signing"'; then
-    echo "\"Trouver Local Signing\" (from the app's old name) is in your keychain: build.sh uses it."
-    exit 0
-fi
-
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cat > "$WORK/cert.cnf" <<CNF

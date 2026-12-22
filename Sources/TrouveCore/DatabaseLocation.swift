@@ -25,12 +25,7 @@ public struct DatabaseLocation: Equatable, Sendable {
 
     /// The database called `name` inside `databasesFolder`.
     public init(name: String, in databasesFolder: URL = DatabaseLocation.databasesFolder) {
-        let current = databasesFolder.appendingPathComponent("\(name).\(Self.fileExtension)", isDirectory: true)
-        // trouve-search can be reading Trouver's folder, where databases have the old extension.
-        let old = databasesFolder.appendingPathComponent("\(name).\(RenameMigration.oldDatabaseExtension)",
-                                                         isDirectory: true)
-        let manager = FileManager.default
-        url = !manager.fileExists(atPath: current.path) && manager.fileExists(atPath: old.path) ? old : current
+        url = databasesFolder.appendingPathComponent("\(name).\(Self.fileExtension)", isDirectory: true)
     }
 
     /// Its folder's name ("Default"), which never changes: Trouvé knows the database by it.
@@ -51,10 +46,7 @@ public struct DatabaseLocation: Equatable, Sendable {
 
     /// The index trouve-search reads: the Default database's, or the index from before
     /// databases if Trouvé hasn't moved it yet.
-    /// (Unlike `IndexDatabase.folderURL`, this never moves anything.)
-    public static func indexForSearch(supportFolder: URL = FileManager.default
-        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Trouve", isDirectory: true)) -> URL {
+    public static func indexForSearch(supportFolder: URL = IndexDatabase.folderURL) -> URL {
         let moved = DatabaseLocation(name: defaultName, in: supportFolder.appendingPathComponent("Databases"))
         if FileManager.default.fileExists(atPath: moved.indexURL.path) { return moved.indexURL }
         return supportFolder.appendingPathComponent("index.sqlite")

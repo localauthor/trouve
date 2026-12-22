@@ -360,50 +360,38 @@ struct BookOrbitClient: Sendable {
 
 enum BookOrbitKeychain {
     private static let service = "local.trouve.app.bookorbit"
-    /// Where the key was kept when the app was called Trouver. Read once, never changed.
-    private static let oldService = "\(RenameMigration.oldBundleID).bookorbit"
     private static let account = "api-key"
 
-    private static func query(_ service: String) -> [String: Any] {
+    private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
          kSecAttrAccount as String: account]
     }
 
-    private static func secret(_ service: String) -> RenameMigration.Secret {
+    /// The saved key, or "" if there's none (or macOS didn't hand it over).
+    static func read() -> String {
         var item: CFTypeRef?
-        var search = query(service)
+        var search = query
         search[kSecReturnData as String] = true
         search[kSecMatchLimit as String] = kSecMatchLimitOne
-        let status = SecItemCopyMatching(search as CFDictionary, &item)
-        if status == errSecItemNotFound { return .missing }
-        guard status == errSecSuccess, let data = item as? Data else { return .unreadable }
-        return .found(String(decoding: data, as: UTF8.self))
-    }
-
-    static func read() -> String {
-        RenameMigration.secret(current: { secret(service) }, old: { secret(oldService) }, save: save)
+        guard SecItemCopyMatching(search as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return "" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// Saves the key (an empty one removes it). An existing item is updated in place, so a
     /// failed save leaves the old key where it was instead of having deleted it first.
     @discardableResult
     static func save(_ key: String) -> Bool {
-        let saved: Bool
         if key.isEmpty {
-            let status = SecItemDelete(query(service) as CFDictionary)
-            saved = status == errSecSuccess || status == errSecItemNotFound
-        } else {
-            let data = [kSecValueData as String: Data(key.utf8)]
-            let status = SecItemUpdate(query(service) as CFDictionary, data as CFDictionary)
-            if status == errSecItemNotFound {
-                saved = SecItemAdd(query(service).merging(data) { $1 } as CFDictionary, nil) == errSecSuccess
-            } else {
-                saved = status == errSecSuccess
-            }
+            let status = SecItemDelete(query as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
         }
-        // A key saved or removed here is the one that counts from now on, not Trouver's.
-        if saved { UserDefaults.standard.set(true, forKey: RenameMigration.secretSettledKey) }
-        return saved
+        let data = [kSecValueData as String: Data(key.utf8)]
+        let status = SecItemUpdate(query as CFDictionary, data as CFDictionary)
+        if status == errSecItemNotFound {
+            return SecItemAdd(query.merging(data) { $1 } as CFDictionary, nil) == errSecSuccess
+        }
+        return status == errSecSuccess
     }
 }

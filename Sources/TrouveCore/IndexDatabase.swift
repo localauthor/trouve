@@ -149,17 +149,10 @@ public final class IndexDatabase: @unchecked Sendable {
     /// Whether `fts` has its comment column. Only used while holding the writer's lock.
     private var ftsHasComment: Bool
 
-    public static let folderURL: URL = {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let folder = support.appendingPathComponent(RenameMigration.folderName, isDirectory: true)
-        // The app used to be called Three-Pane: keep using the index it built then.
-        // (From Trouver, its next name, the app copies the folder at launch: see RenameMigration.)
-        let old = support.appendingPathComponent("Three-Pane", isDirectory: true)
-        if !FileManager.default.fileExists(atPath: folder.path), FileManager.default.fileExists(atPath: old.path) {
-            try? FileManager.default.moveItem(at: old, to: folder)
-        }
-        return folder
-    }()
+    /// ~/Library/Application Support/Trouve
+    public static let folderURL = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Trouve", isDirectory: true)
 
     /// - Parameter setAsideIfDamaged: if SQLite says the file is damaged (or isn't a database),
     ///   rename it and make a new index, instead of failing. Any other error (busy, no room,

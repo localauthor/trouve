@@ -59,7 +59,6 @@
 
 (defcustom consult-trouve-program
   (or (executable-find "trouve-search")
-      (executable-find "trouver-search")   ; its name before the app was Trouvé
       (expand-file-name "~/.local/bin/trouve-search"))
   "Path of the trouve-search program."
   :type 'file)
