@@ -10,7 +10,8 @@
 ;; Full-text search over the files Trouvé has indexed, from the minibuffer.
 ;; Results come live as you type, grouped by file: under each file's name
 ;; are up to `consult-trouve-lines' lines around the matches, with the page
-;; number for PDFs.  The search syntax is the same as in Trouvé's search
+;; number for PDFs.  Files that match only by name, tag or the like are
+;; listed by name under their folder.  The search syntax is the same as in Trouvé's search
 ;; box ("short story", kafka NEAR prague, -draft, name:report, tag:x ...),
 ;; including:
 ;;
@@ -59,6 +60,7 @@
 (require 'consult)
 (require 'subr-x)
 (require 'seq)
+(require 'ucs-normalize)
 
 (declare-function org-fold-show-context "org-fold" (&optional key))
 
@@ -264,6 +266,67 @@ DATABASES, when the search was over several, are the ones it is in."
             ;; Invisible, so two files whose shortened titles read the same stay apart.
             (propertize (concat " " path) 'invisible t))))
 
+(defun consult-trouve--name-terms (query)
+  "The words and phrases of QUERY that are looked for in file names.
+Those are the plain ones and the ones after name: or title:."
+  (let ((case-fold-search nil)
+        (start 0)
+        (terms nil))
+    (while (string-match "\\(-\\)?\\(?:\\([[:alpha:]]+\\):\\)?\\(?:\"\\([^\"]*\\)\"?\\|\\([^][:space:]()\"]+\\)\\)"
+                         query start)
+      (setq start (match-end 0))
+      (let ((minus (match-string 1 query))
+            (field (match-string 2 query))
+            (term (or (match-string 3 query) (match-string 4 query))))
+        (when (and (not minus)
+                   (or (not field) (member (downcase field) '("name" "title")))
+                   (not (string-match-p "\\`\\(?:AND\\|OR\\|NOT\\|NEAR\\(?:/[0-9]+\\)?\\)\\'" term))
+                   (string-match-p "[[:alnum:]]" term))
+          (push term terms))))
+    (nreverse terms)))
+
+(defun consult-trouve--highlight-name (name query)
+  "NAME with the words of QUERY highlighted, ignoring case and accents."
+  ;; Decomposed, an accented letter is the letter and then its accents.
+  (let ((name (ucs-normalize-NFD-string name))
+        (case-fold-search t))
+    (dolist (term (consult-trouve--name-terms query) name)
+      (let ((regexp (concat "\\(?:\\`\\|[^[:alnum:]]\\)\\("
+                            (mapconcat
+                             (lambda (word)
+                               (mapconcat (lambda (char) (concat (regexp-quote (string char)) "[\u0300-\u036f]*"))
+                                          (replace-regexp-in-string
+                                           "[\u0300-\u036f]" "" (ucs-normalize-NFD-string word))
+                                          ""))
+                             (split-string term "[^[:alnum:]\u0300-\u036f]+" t)
+                             "[^[:alnum:]]+")
+                            "\\)"))
+            (start 0))
+        (while (string-match regexp name start)
+          (setq start (match-end 1))
+          (add-face-text-property (match-beginning 1) start 'consult-trouve-match nil name))))))
+
+(defun consult-trouve--folder-title (path)
+  "Group title for files without lines to show: the folder PATH is in."
+  (if (consult-trouve--ebook-p path)
+      (propertize "BookOrbit" 'face 'consult-trouve-folder)
+    (let ((folder (abbreviate-file-name (file-name-directory path))))
+      (concat (propertize (consult-trouve--fit-folder folder (- (frame-width) 10))
+                          'face 'consult-trouve-folder)
+              ;; As in `consult-trouve--title'.
+              (propertize (concat " " folder) 'invisible t)))))
+
+(defun consult-trouve--file-line (path pages databases)
+  "Line for the file at PATH itself, when no lines in it match.
+PAGES and DATABASES are as in `consult-trouve--title'."
+  (concat "  "
+          (consult-trouve--highlight-name (consult-trouve--name path) (or consult-trouve--query ""))
+          (when (> pages 0)
+            (propertize (format " · %d pp." pages) 'face 'consult-trouve-folder))
+          (when databases
+            (propertize (concat "  [" (string-join databases ", ") "]")
+                        'face 'consult-trouve-database))))
+
 (defun consult-trouve--format (lines)
   "Turn trouve-search output LINES into candidates, one per matching line."
   (let (result)
@@ -277,15 +340,15 @@ DATABASES, when the search was over several, are the ones it is in."
                 (databases (and (car more) (split-string (car more) "\x1f" t)))
                 (props (list 'consult-trouve--path path
                              'consult-trouve--group
-                             (consult-trouve--title path pages databases)
+                             (if parts
+                                 (consult-trouve--title path pages databases)
+                               (consult-trouve--folder-title path))
                              'consult-trouve--type (consult-trouve--narrow-key path)))
                 ;; Invisible, so lines that read the same in two files stay apart.
                 (tag (propertize (concat " " path) 'invisible t)))
            (if (null parts)
                (push (apply #'propertize
-                            (concat "  " (propertize "no matching text"
-                                                     'face 'consult-trouve-folder)
-                                    tag)
+                            (concat (consult-trouve--file-line path pages databases) tag)
                             props)
                      result)
              (dolist (part parts)
