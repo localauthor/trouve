@@ -38,6 +38,8 @@ Unzip it and drag Trouvé to your Applications folder. Needs macOS 14 or later. 
 release, so use it at your own risk and keep backups. To search from Emacs too, see
 [Searching from Emacs](#searching-from-emacs).
 
+To see whether a newer version is out, choose **Trouvé ▸ Check for Updates…**. It asks GitHub only when you choose it.
+
 ## About this project
 
 I built Trouvé for my own use, and it is shaped around the way I work. I'm not a developer.
@@ -380,6 +382,7 @@ with their last page; picking a PDF opens it, at that page in PDF Expert or Prev
 | `OnlineOnlyPreview.swift` | The Download button shown instead of the preview of an online-only file |
 | `TextExtractor.swift` | Pulls text out of PDF, EPUB, Word, RTF, HTML, text files |
 | `FolderWatcher.swift` | Listens for file changes (FSEvents) |
+| `UpdateCheck.swift`, `Releases.swift` | Trouvé ▸ Check for Updates…: comparing this version with the newest release on GitHub |
 | `QueryParser.swift` | Turns what you type (OR, NOT, NEAR, "phrases", tag:…) into a database search |
 | `IndexDatabase.swift` | The SQLite full-text index (FTS5) |
 | `HighlightExport.swift` | A PDF's highlights and notes as Markdown or Org |

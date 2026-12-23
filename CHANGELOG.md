@@ -5,6 +5,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 
 ## 0.3
 
+- **Check for Updates** (Trouvé menu): says whether a newer version is out and opens its download page. It only checks when you choose it.
 - Files that are only in iCloud, Dropbox or the like are no longer downloaded for indexing. They're found by name, the preview shows a Download button, and their text becomes searchable once they're downloaded.
 - A file that can't be opened is tried again at the next launch, instead of staying unsearchable.
 - Details now say when a file's text isn't searchable: a scan, a password-protected PDF, or a file that's only online.
