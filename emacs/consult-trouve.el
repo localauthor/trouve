@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Grant Rosson
 ;; SPDX-License-Identifier: GPL-3.0-only
 ;; Package-Requires: ((emacs "28.1") (consult "2.0"))
-;; Version: 0.5
+;; Version: 0.6
 
 ;;; Commentary:
 
@@ -37,9 +37,11 @@
 ;; to the search.
 ;;
 ;; Picking a line:
-;;  - in a PDF: opens it in PDF Expert (`consult-trouve-pdf-app') at that
-;;    page.  This presses Go to Page (Option-Command-G) for you, so Emacs
+;;  - in a PDF: opens it in the Mac's default PDF app, or the one named in
+;;    `consult-trouve-pdf-app'.  In PDF Expert and Preview it also goes to
+;;    that page, by pressing Go to Page (Option-Command-G) for you, so Emacs
 ;;    needs Accessibility permission (System Settings > Privacy & Security).
+;;    Other apps just open the file (see `consult-trouve-page-apps').
 ;;  - in a text file (`consult-trouve-emacs-extensions'): opens it in Emacs
 ;;    at that line.
 ;;  - anything else opens in its default app.
@@ -47,7 +49,7 @@
 ;; Reading shelves: M-x consult-trouve-shelf asks for a shelf (those set
 ;; in Trouvé's Settings > Reading) and lists its files, in the order you
 ;; put them in Trouvé, with the last page Trouvé showed.  Picking a PDF
-;; opens it there.
+;; opens it, at that page in the apps above.
 ;;
 ;; Needs the `trouve-search' program, which comes inside Trouvé.app (build.sh
 ;; also puts a copy in ~/.local/bin).  See `consult-trouve-program'.
@@ -58,6 +60,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'consult)
 (require 'subr-x)
 (require 'seq)
@@ -104,9 +107,29 @@ Trouvé shows them (case doesn't matter)."
                  (const :tag "All databases" all)
                  (repeat :tag "These databases" string)))
 
-(defcustom consult-trouve-pdf-app "PDF Expert"
-  "Mac app that opens PDF results."
-  :type 'string)
+(defcustom consult-trouve-pdf-app nil
+  "Mac app that opens PDF results, such as \"PDF Expert\".
+nil: the Mac's default app for the file."
+  :type '(choice (const :tag "The default PDF app" nil)
+                 (string :tag "App name")))
+
+(defcustom consult-trouve-page-apps
+  '(("PDF Expert" label t)
+    ("Preview" number nil))
+  "PDF apps that can be turned to the matching page: (APP NUMBERING SEARCH).
+APP is the app's name, as in /Applications.  It must open its Go to
+Page box with Option-Command-G.  NUMBERING is what that box takes:
+`label', the printed page number (\"xii\", \"36\"), or `number', the
+page's position in the file.  (Preview takes the position, unless \"Use
+logical page numbers\" is on in its settings; then use `label'.)  A
+non-nil SEARCH also allows `consult-trouve-pdf-search' there; the app's
+search box must be on Command-F and must not leave the page as you type.
+Apps not listed just open the file."
+  :type '(alist :key-type (string :tag "App name")
+                :value-type (list (choice :tag "Go to Page takes"
+                                          (const :tag "Printed page number" label)
+                                          (const :tag "Position in the file" number))
+                                  (boolean :tag "Fill in the search box"))))
 
 (defcustom consult-trouve-emacs-extensions
   '("txt" "text" "md" "markdown" "org" "tex" "bib" "el" "rst" "adoc"
@@ -123,7 +146,8 @@ Trouvé shows them (case doesn't matter)."
   :type '(repeat (cons character (cons string (repeat string)))))
 
 (defcustom consult-trouve-pdf-search t
-  "When non-nil, also put the matched word in the PDF app's search box."
+  "When non-nil, also put the matched word in the PDF app's search box.
+Only in apps that `consult-trouve-page-apps' allows it for."
   :type 'boolean)
 
 (defcustom consult-trouve-all-key "C-l"
@@ -424,10 +448,31 @@ on run argv
 end run"
   "AppleScript that searches for a word and presses Go to Page in the PDF app.")
 
-(defun consult-trouve--goto-page (path page label &optional term)
-  "Turn the PDF app's window for PATH to PAGE, then put TERM in its search box.
-PAGE is the physical page number; LABEL is its printed label (\"xii\",
-\"36\"), which is what PDF Expert's Go to Page expects.
+(defconst consult-trouve--default-app-script "
+use framework \"AppKit\"
+use scripting additions
+on run argv
+  set theFile to current application's |NSURL|'s fileURLWithPath:(item 1 of argv)
+  set theApp to current application's NSWorkspace's sharedWorkspace()'s URLForApplicationToOpenURL:theFile
+  if theApp is missing value then return \"\"
+  return theApp's |path|() as text
+end run"
+  "AppleScript that prints the path of the app that opens a file by default.")
+
+(defun consult-trouve--pdf-app-name (path)
+  "Name of the app that will open the PDF at PATH, or nil if unknown."
+  (or consult-trouve-pdf-app
+      (with-temp-buffer
+        (when (eq 0 (call-process "osascript" nil '(t nil) nil
+                                  "-e" consult-trouve--default-app-script path))
+          (let ((app (string-trim (buffer-string))))
+            (unless (string-empty-p app)
+              (file-name-base (directory-file-name app))))))))
+
+(defun consult-trouve--goto-page (app path page label &optional term)
+  "Turn APP's window for PATH to PAGE, then put TERM in its search box.
+PAGE is the physical page number; LABEL is what to type in APP's Go to
+Page box (see `consult-trouve-page-apps').
 If macOS refuses (no Accessibility permission, say), the error is shown
 in the echo area and kept in the buffer *consult-trouve*."
   (unless (and (eql page 1) (not term))
@@ -439,7 +484,7 @@ in the echo area and kept in the buffer *consult-trouve*."
        :name "consult-trouve-page"
        :buffer log
        :command (list "osascript" "-e" consult-trouve--goto-page-script
-                      label (file-name-base path) consult-trouve-pdf-app (or term "")
+                      label (file-name-base path) app (or term "")
                       (number-to-string page))
        :connection-type 'pipe
        :noquery t
@@ -462,39 +507,51 @@ in the echo area and kept in the buffer *consult-trouve*."
 
 (defun consult-trouve--open-pdf (path page label query &optional excerpt)
   "Open PATH in the PDF app at PAGE (printed LABEL), searching for EXCERPT's match.
+The page and search only happen in apps in `consult-trouve-page-apps'.
 When PAGE is 0 (a PDF Trouvé hasn't read again since it began storing
 pages), look for the first page that matches QUERY.  That can take a
 while in a big PDF, so it runs in the background and the page turns once
 it is known."
-  (call-process "open" nil 0 nil "-a" consult-trouve-pdf-app path)
-  (cond
-   ((and page (> page 0))
-    (consult-trouve--goto-page path page label
-                                (consult-trouve--search-term excerpt query)))
-   (query
-    (let ((name (file-name-nondirectory path))
-          (output "")
-          (err (make-pipe-process :name "consult-trouve-find-page-err"
-                                  :noquery t :filter #'ignore)))
-      (message "Finding the page in %s…" name)
-      (make-process
-       :name "consult-trouve-find-page"
-       :command (list consult-trouve-program "--page" path "--" query)
-       :connection-type 'pipe
-       :noquery t
-       :stderr err
-       :filter (lambda (_proc chunk) (setq output (concat output chunk)))
-       :sentinel
-       (lambda (proc _event)
-         (when (memq (process-status proc) '(exit signal))
-           (delete-process err)
-           ;; The output is "page TAB label".
-           (pcase-let ((`(,page ,label) (split-string (string-trim output) "\t")))
-             (if (and (eq (process-exit-status proc) 0)
-                      page label (string-match-p "\\`[0-9]+\\'" page))
-                 (consult-trouve--goto-page path (string-to-number page) label
-                                             (consult-trouve--search-term excerpt query))
-               (message nil))))))))))
+  (let* ((app (consult-trouve--pdf-app-name path))
+         (settings (cdr (assoc app consult-trouve-page-apps)))
+         (numbering (nth 0 settings))
+         (search (nth 1 settings)))
+    (apply #'call-process "open" nil 0 nil
+           (if consult-trouve-pdf-app (list "-a" consult-trouve-pdf-app path) (list path)))
+    (cl-flet ((turn (page label)
+                (consult-trouve--goto-page
+                 app path page
+                 (if (eq numbering 'number) (number-to-string page) label)
+                 (and search (consult-trouve--search-term excerpt query)))))
+      (cond
+       ((not settings)
+        ;; The app can't be turned from here, so just say where the match is.
+        (when (and page (> page 1))
+          (message "%s: the match is on page %s" (file-name-nondirectory path) label)))
+       ((and page (> page 0)) (turn page label))
+       (query
+        (let ((name (file-name-nondirectory path))
+              (output "")
+              (err (make-pipe-process :name "consult-trouve-find-page-err"
+                                      :noquery t :filter #'ignore)))
+          (message "Finding the page in %s…" name)
+          (make-process
+           :name "consult-trouve-find-page"
+           :command (list consult-trouve-program "--page" path "--" query)
+           :connection-type 'pipe
+           :noquery t
+           :stderr err
+           :filter (lambda (_proc chunk) (setq output (concat output chunk)))
+           :sentinel
+           (lambda (proc _event)
+             (when (memq (process-status proc) '(exit signal))
+               (delete-process err)
+               ;; The output is "page TAB label".
+               (pcase-let ((`(,page ,label) (split-string (string-trim output) "\t")))
+                 (if (and (eq (process-exit-status proc) 0)
+                          page label (string-match-p "\\`[0-9]+\\'" page))
+                     (turn (string-to-number page) label)
+                   (message nil))))))))))))
 
 (defun consult-trouve--words-regexp (text)
   "Regexp for the words of TEXT, allowing any punctuation, space or line break
@@ -922,7 +979,8 @@ They come from the main database, or the first of `consult-trouve-databases'."
 ;;;###autoload
 (defun consult-trouve-shelf (shelf)
   "Pick a file on one of Trouvé's reading shelves, SHELF, and open it.
-A PDF opens at the last page Trouvé showed."
+A PDF opens at the last page Trouvé showed, in the apps in
+`consult-trouve-page-apps'."
   (interactive
    (progn
      (unless (file-executable-p consult-trouve-program)
