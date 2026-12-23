@@ -114,7 +114,7 @@ public enum HighlightExport {
     public static func text(_ items: [Item], title: String, format: Format) -> String {
         var blocks = [(format == .org ? "* " : "# ") + title]
         for item in items {
-            let page = "[p. \(item.page)]"
+            let page = "[\(item.page)]"
             switch format {
             case .markdown:
                 if let quote = item.quote {
