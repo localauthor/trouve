@@ -90,13 +90,18 @@ extension WindowState {
         if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
     }
 
-    /// Whether any of these is a PDF file (which may have highlights to copy).
+    /// The PDF files among these (which may have highlights to copy). Told by the extension:
+    /// an item's `kind` is Finder's description ("PDF document").
+    private func pdfs(_ ids: Set<Int64>) -> [URL] {
+        items(ids).filter { !EbookShelves.isEbook($0) && $0.url.pathExtension.lowercased() == "pdf" }.map(\.url)
+    }
+
     func hasPDF(_ ids: Set<Int64>) -> Bool {
-        items(ids).contains { $0.kind == "pdf" && !EbookShelves.isEbook($0) }
+        !pdfs(ids).isEmpty
     }
 
     func copyHighlights(_ ids: Set<Int64>) {
-        let urls = items(ids).filter { $0.kind == "pdf" && !EbookShelves.isEbook($0) }.map(\.url)
+        let urls = pdfs(ids)
         if !urls.isEmpty { PDFMarks.copyMarks(of: urls) }
     }
 
