@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import PDFKit
 import TrouveCore
@@ -16,6 +17,17 @@ import TrouveCore
 //       them yet). Matches in the text sit between \u{1} and \u{2}.
 //       With --all or more than one --db, a fifth field names the databases the file is in,
 //       separated by \u{1F}. (A file in several databases is listed once.)
+//   trouve-search --file PATH [--db NAME]... [--all] [--] QUERY...
+//       Only the file at PATH, with every passage that matches (no --lines needed). Each excerpt
+//       has three more parts: about where its match starts, in characters from the start of
+//       the text (of the page, for a PDF), the match itself, and the 60 characters after it
+//       (to find it in the file).
+//   trouve-search --render PAGE PDF OUT [--size PIXELS] [--] QUERY...
+//       Draws page PAGE of PDF into the PNG file OUT, with the search terms highlighted. Its
+//       longer side is PIXELS long (1800 unless given).
+//       Prints a line for each match: "offset TAB down TAB across", where it starts in characters
+//       from the start of the page's text, and how far down (from the top) and across (from the
+//       left) the page it is, from 0 to 1.
 //   trouve-search --list-dbs
 //       The databases' names, one per line, the main one first.
 //   trouve-search --list-shelves
@@ -50,7 +62,10 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
 // MARK: - Arguments
 
 var limit = 100
-var linesPerFile = 5
+var linesPerFile: Int?       // --lines; 5, or with --file every one
+var onlyFile: String?        // --file PATH
+var render: (page: Int, pdf: String, out: String)?
+var renderSize = 1800        // --size
 var folders: [String] = []
 var pagePDF: String?
 var termsOnly = false
@@ -71,6 +86,16 @@ while !arguments.isEmpty {
         guard let value = arguments.first.flatMap(Int.init), value >= 0 else { fail("\(argument) needs a number") }
         if argument == "--limit" { limit = max(1, value) } else { linesPerFile = value }
         arguments.removeFirst()
+    case "--file":
+        guard let value = arguments.first else { fail("--file needs a file") }
+        onlyFile = (value as NSString).expandingTildeInPath; arguments.removeFirst()
+    case "--render":
+        guard arguments.count >= 3, let number = Int(arguments[0]) else { fail("--render needs PAGE PDF OUT") }
+        render = (number, (arguments[1] as NSString).expandingTildeInPath, (arguments[2] as NSString).expandingTildeInPath)
+        arguments.removeFirst(3)
+    case "--size":
+        guard let value = arguments.first.flatMap(Int.init), (1...10_000).contains(value) else { fail("--size needs a number of pixels") }
+        renderSize = value; arguments.removeFirst()
     case "--in":
         guard let value = arguments.first else { fail("--in needs a folder") }
         folders.append((value as NSString).expandingTildeInPath); arguments.removeFirst()
@@ -101,6 +126,8 @@ while !arguments.isEmpty {
         print("""
             usage: trouve-search [--db NAME]... [--all] [--limit N] [--lines N] [--in FOLDER]... QUERY
                    trouve-search --page PDF QUERY
+                   trouve-search --file PATH QUERY
+                   trouve-search --render PAGE PDF OUT [--size PIXELS] QUERY
                    trouve-search --terms QUERY
                    trouve-search --list-dbs
                    trouve-search --list-shelves
@@ -244,6 +271,50 @@ if let pagePDF {
     exit(0)
 }
 
+// MARK: - --render
+
+if let render {
+    guard let document = PDFDocument(url: URL(fileURLWithPath: render.pdf)),
+          let page = document.page(at: render.page - 1) else { fail("Could not open page \(render.page) of \(render.pdf)") }
+    let text = (page.string ?? "") as NSString
+    let box = page.bounds(for: .cropBox)
+    for term in terms {
+        var location = 0
+        while location < text.length {
+            let found = find(term, in: text, range: NSRange(location: location, length: text.length - location))
+            guard found.location != NSNotFound, found.length > 0 else { break }
+            var highest: (down: CGFloat, across: CGFloat)?
+            // Highlights are added to the copy in memory only; the PDF is never saved.
+            for line in page.selection(for: found)?.selectionsByLine() ?? [] {
+                let bounds = line.bounds(for: page)
+                page.addAnnotation(PDFAnnotation(bounds: bounds, forType: .highlight, withProperties: nil))
+                // `bounds` ignores the page's rotation, so what counts as "down" depends on it.
+                let right = (bounds.midX - box.minX) / box.width, up = (bounds.midY - box.minY) / box.height
+                let place: (down: CGFloat, across: CGFloat)
+                switch ((page.rotation % 360) + 360) % 360 {
+                case 90: place = (right, up)
+                case 180: place = (up, 1 - right)
+                case 270: place = (1 - right, 1 - up)
+                default: place = (1 - up, right)
+                }
+                if place.down < highest?.down ?? .infinity { highest = place }
+            }
+            if let highest { print("\(text.substring(to: found.location).unicodeScalars.count)\t\(highest.down)\t\(highest.across)") }
+            location = NSMaxRange(found)
+        }
+    }
+    // The usual size is enough to read on a Retina screen; thumbnail keeps the page's proportions.
+    let image = page.thumbnail(of: NSSize(width: renderSize, height: renderSize), for: .cropBox)
+    guard let tiff = image.tiffRepresentation,
+          let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { fail("Could not draw the page") }
+    do {
+        try png.write(to: URL(fileURLWithPath: render.out))
+    } catch {
+        fail(error.localizedDescription)
+    }
+    exit(0)
+}
+
 // MARK: - Search
 
 let query: QueryParser.Query?   // nil: no words, only type:, after: or before:
@@ -290,9 +361,16 @@ if allDatabases || !databaseNames.isEmpty {
 
 // The same search as in the app, plus the type and date conditions; several databases'
 // results merged best first (see CrossSearch).
-let results: [CrossSearch.Merged<SearchHit>]
+var results: [CrossSearch.Merged<SearchHit>]
 do {
-    results = try CrossSearch.hits(for: query, filters: filters, inside: folders, limit: limit, in: sources)
+    if let onlyFile {
+        // Search the file's folder with no real limit, then keep that file.
+        let folder = (onlyFile as NSString).deletingLastPathComponent
+        results = try CrossSearch.hits(for: query, filters: filters, inside: [folder], limit: Int(Int32.max), in: sources)
+            .filter { $0.item.path == onlyFile }
+    } else {
+        results = try CrossSearch.hits(for: query, filters: filters, inside: folders, limit: limit, in: sources)
+    }
 } catch {
     fail(error.localizedDescription)
 }
@@ -326,11 +404,18 @@ func marked(_ flat: String) -> String {
     return result + text.substring(from: cursor)
 }
 
-/// Up to `linesPerFile` excerpts from one file's text, each with its page (0 if unknown).
+/// Text without the characters that separate the output's fields.
+let clean = { (s: String) in
+    s.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
+        .replacingOccurrences(of: "\u{1E}", with: " ").replacingOccurrences(of: "\u{1F}", with: " ")
+}
+
+/// Up to `maxLines` excerpts from one file's text, each with its page (0 if unknown).
 /// A PDF's pages are separated by form feeds (see TextExtractor.pdfText in the app); PDFs
 /// indexed before that have none, so their pages are unknown until Trouvé reads them again.
-func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, text: String)] {
-    guard linesPerFile > 0, !terms.isEmpty else { return [] }
+func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, place: String, text: String)] {
+    let maxLines = linesPerFile ?? (onlyFile == nil ? 5 : Int.max)
+    guard maxLines > 0, !terms.isEmpty else { return [] }
     let content: NSString
     do {
         content = try db.content(of: id) as NSString
@@ -341,22 +426,34 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, text
     guard length > 0 else { return [] }
     let knowsPages = isPDF && content.range(of: "\u{C}").location != NSNotFound
 
-    var found: [(page: Int, text: String)] = []
+    var found: [(page: Int, place: String, text: String)] = []
     var cursor = 0
     var page = 1
-    var counted = 0   // form feeds are counted up to here
-    while found.count < linesPerFile, cursor < length {
+    var counted = 0   // form feeds and characters are counted up to here
+    var offset = 0
+    // Each term's next occurrence, searched for again only once the cursor has passed it
+    // (searching every term from the cursor each time is far too slow for every match).
+    var next: [NSRange?] = terms.map { _ in nil }
+    while found.count < maxLines, cursor < length {
         // The earliest place, from `cursor` on, where any term occurs.
         var best = NSRange(location: NSNotFound, length: 0)
-        for term in terms {
-            let hit = find(term, in: content, range: NSRange(location: cursor, length: length - cursor))
-            if hit.location != NSNotFound && hit.location < best.location { best = hit }
+        for (index, term) in terms.enumerated() {
+            if next[index].map({ $0.location < cursor }) ?? true {
+                next[index] = find(term, in: content, range: NSRange(location: cursor, length: length - cursor))
+            }
+            let hit = next[index]!   // location NSNotFound (the largest Int) when there are no more
+            if hit.location < best.location { best = hit }
         }
         guard best.location != NSNotFound else { break }
-        if knowsPages {
-            for index in counted..<best.location where content.character(at: index) == formFeed { page += 1 }
-            counted = best.location
+        for index in counted..<best.location {
+            let unit = content.character(at: index)
+            if !UTF16.isTrailSurrogate(unit) { offset += 1 }
+            if unit == formFeed {
+                page += 1
+                if isPDF { offset = 0 }   // counted from the start of the page
+            }
         }
+        counted = best.location
         // About 60 characters before the match and 140 after, cut at whole words.
         let start = max(0, best.location - 60)
         let end = min(length, best.location + best.length + 140)
@@ -364,7 +461,14 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, text
             .trimmingCharacters(in: .whitespaces)
         if start > 0, let space = flat.firstIndex(of: " ") { flat = "…" + flat[flat.index(after: space)...] }
         if end < length, let space = flat.lastIndex(of: " ") { flat = String(flat[..<space]) + "…" }
-        found.append((knowsPages ? page : 0, marked(flat)))
+        // With --file, what the preview needs to find this match in the file.
+        var place = ""
+        if onlyFile != nil {
+            let matchEnd = NSMaxRange(best)
+            let after = content.substring(with: NSRange(location: matchEnd, length: min(60, length - matchEnd)))
+            place = "\u{1F}\(offset)\u{1F}\(clean(content.substring(with: best)))\u{1F}\(clean(after))"
+        }
+        found.append((knowsPages ? page : 0, place, marked(flat)))
         cursor = end   // the next excerpt starts after this one
     }
     return found
@@ -372,10 +476,6 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, text
 
 
 var output = ""
-let clean = { (s: String) in
-    s.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
-        .replacingOccurrences(of: "\u{1E}", with: " ").replacingOccurrences(of: "\u{1F}", with: " ")
-}
 for merged in results {
     let result = merged.item
     let origin = merged.origins[0]   // the database it matched best in, whose row `result` is
@@ -386,7 +486,7 @@ for merged in results {
     let pageLabels = (result.labels ?? "").isEmpty ? [] : result.labels!.components(separatedBy: "\n")
     let label = { (page: Int) in page >= 1 && page <= pageLabels.count ? pageLabels[page - 1] : String(page) }
     let lines = found
-        .map { "\($0.page)\u{1F}\(clean(label($0.page)))\u{1F}\(clean($0.text))" }
+        .map { "\($0.page)\u{1F}\(clean(label($0.page)))\u{1F}\(clean($0.text))\($0.place)" }
         .joined(separator: "\u{1E}")
     output += "\(clean(result.path))\t\(clean(result.kind))\t\(max(result.pages, 0))\t\(lines)"
     if labelled { output += "\t" + merged.names.map(clean).joined(separator: "\u{1F}") }
@@ -394,7 +494,7 @@ for merged in results {
 }
 
 // BookOrbit ebooks matching by title or author, after the files (they're in no folder).
-if folders.isEmpty, let ebookQuery = EbookQuery(typed: words.joined(separator: " ")) {
+if folders.isEmpty, onlyFile == nil, let ebookQuery = EbookQuery(typed: words.joined(separator: " ")) {
     var seenBooks = Set<Int>()
     var found: [(id: Int, title: String)] = []
     for book in ebookShelfFile.books where ebookQuery.matches(title: book.title, authors: book.authors) {

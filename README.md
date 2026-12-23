@@ -282,6 +282,8 @@ read-only (safe while Trouvé is indexing), with the same syntax as the search b
 
     trouve-search "short story" -draft           # one line per file: path, kind, pages, excerpts
     trouve-search --page paper.pdf "short story" # first page with a match
+    trouve-search --file paper.pdf "short story" # every match in one file
+    trouve-search --render 12 paper.pdf p.png "short story" # draw page 12, matches highlighted
     trouve-search --db Teaching kafka            # another database (the name Trouvé shows)
     trouve-search --all kafka                    # every database
     trouve-search --list-dbs                     # the databases' names, the main one first
@@ -311,6 +313,11 @@ or `'all`); `C-u M-x consult-trouve` asks which (several allowed, or All), and t
 file's title shows the databases it's in. `p SPC`, `o SPC`, `e SPC`, `d SPC` narrow to PDFs, Org, EPUB, Word. Picking a line in a PDF opens in PDF Expert at that
 page (Emacs presses Go to Page, so it needs Accessibility permission the first
 time); text files open in Emacs at that line; other files open in their default app.
+
+`C-l` on a result lists every match in that file and previews each as you move: the page for a
+PDF, the passage for a text file. `C-M-v`/`C-M-S-v`, Shift with an arrow key or the trackpad scroll
+the preview; `C-=`/`C--` (or with ⌘, or a pinch) zoom a PDF page, and `C-0` fits it to the window.
+`C-l` again goes back to the search.
 
 `M-x consult-trouve-shelf` asks for a shelf and lists its files (in the order you put them)
 with their last page; picking a PDF opens it in PDF Expert at that page.
