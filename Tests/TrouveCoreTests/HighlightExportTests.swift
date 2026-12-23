@@ -16,14 +16,14 @@ struct HighlightExportTests {
         #expect(HighlightExport.text(items, title: "Book", format: .markdown) == """
             # Book
 
-            > To be or not to be [xii]
+            > To be or not to be [p. xii]
 
-            > Call me Ishmael. [3]
+            > Call me Ishmael. [p. 3]
 
             Opening line
             * not a heading
 
-            **Note** [5]: Check the source
+            **Note** [p. 5]: Check the source
 
             """)
     }
@@ -32,13 +32,13 @@ struct HighlightExportTests {
         #expect(HighlightExport.text(items, title: "Book", format: .org) == """
             * Book
 
-            - "To be or not to be" [xii]
+            - "To be or not to be" [p. xii]
 
-            - "Call me Ishmael." [3]
+            - "Call me Ishmael." [p. 3]
               Opening line
               * not a heading
 
-            - Note [5]: Check the source
+            - Note [p. 5]: Check the source
 
             """)
     }
