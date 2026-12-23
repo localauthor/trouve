@@ -222,6 +222,9 @@ do {
 if filters.wantsFolders { exit(0) }   // folders aren't indexed; only the app lists them
 
 let terms = QueryParser.highlightTerms(from: typed)
+/// The search's NEAR groups: their words are shown only where they're close, as in the app.
+let nearGroups = QueryParser.nearGroups(from: typed)
+let termsOutsideNear = NearSpots.terms(terms, outside: nearGroups)
 
 // MARK: - Finding the terms in a text
 
@@ -246,6 +249,44 @@ func find(_ term: String, in text: NSString, range: NSRange) -> NSRange {
     return text.range(of: term, options: searchOptions, range: range)
 }
 
+/// Finds one kind of match: the first at or after a location, as the ranges of its words
+/// (several for a NEAR group, one for a term), or nil when there are no more.
+typealias Finder = (Int) -> NearSpots.Spot?
+
+/// What to look for in `text`. With `near`, the words of NEAR groups count only where they're
+/// close; without, every word does (for a text where they aren't, such as one that matched by name).
+func finders(in text: NSString, near: Bool) -> [Finder] {
+    let words = (near ? termsOutsideNear : terms).map { term -> Finder in
+        { location in
+            guard location < text.length else { return nil }
+            let found = find(term, in: text, range: NSRange(location: location, length: text.length - location))
+            return found.location == NSNotFound || found.length == 0 ? nil : [found]
+        }
+    }
+    return words + (near ? nearGroups.map { NearSpots.Finder($0, in: text).next(from:) } : [])
+}
+
+/// The whole stretch of a match, from its first word to its last.
+func stretch(of spot: NearSpots.Spot) -> NSRange {
+    spot.dropFirst().reduce(spot[0], NSUnionRange)
+}
+
+/// Every match in a (short) text, or when no NEAR words are close in it, every word.
+func allSpots(in text: NSString) -> [NearSpots.Spot] {
+    for near in nearGroups.isEmpty ? [false] : [true, false] {
+        var spots: [NearSpots.Spot] = []
+        for finder in finders(in: text, near: near) {
+            var location = 0
+            while let spot = finder(location) {
+                spots.append(spot)
+                location = NSMaxRange(stretch(of: spot))
+            }
+        }
+        if !spots.isEmpty { return spots }
+    }
+    return []
+}
+
 // MARK: - --terms and --page
 
 if termsOnly {
@@ -260,11 +301,13 @@ func squeezed(_ text: String) -> String {
 
 if let pagePDF {
     guard let document = PDFDocument(url: URL(fileURLWithPath: pagePDF)) else { fail("Could not open \(pagePDF)") }
-    for index in 0..<document.pageCount {
-        guard let text = document.page(at: index)?.string as NSString? else { continue }
-        if terms.contains(where: { find($0, in: text, range: NSRange(location: 0, length: text.length)).location != NSNotFound }) {
-            print("\(index + 1)\t\(document.page(at: index)?.label ?? String(index + 1))")
-            exit(0)
+    for near in nearGroups.isEmpty ? [false] : [true, false] {
+        for index in 0..<document.pageCount {
+            guard let text = document.page(at: index)?.string as NSString? else { continue }
+            if finders(in: text, near: near).contains(where: { $0(0) != nil }) {
+                print("\(index + 1)\t\(document.page(at: index)?.label ?? String(index + 1))")
+                exit(0)
+            }
         }
     }
     print("1\t\(document.page(at: 0)?.label ?? "1")")
@@ -278,14 +321,11 @@ if let render {
           let page = document.page(at: render.page - 1) else { fail("Could not open page \(render.page) of \(render.pdf)") }
     let text = (page.string ?? "") as NSString
     let box = page.bounds(for: .cropBox)
-    for term in terms {
-        var location = 0
-        while location < text.length {
-            let found = find(term, in: text, range: NSRange(location: location, length: text.length - location))
-            guard found.location != NSNotFound, found.length > 0 else { break }
-            var highest: (down: CGFloat, across: CGFloat)?
+    for spot in allSpots(in: text) {
+        var highest: (down: CGFloat, across: CGFloat)?
+        for range in spot {
             // Highlights are added to the copy in memory only; the PDF is never saved.
-            for line in page.selection(for: found)?.selectionsByLine() ?? [] {
+            for line in page.selection(for: range)?.selectionsByLine() ?? [] {
                 let bounds = line.bounds(for: page)
                 page.addAnnotation(PDFAnnotation(bounds: bounds, forType: .highlight, withProperties: nil))
                 // `bounds` ignores the page's rotation, so what counts as "down" depends on it.
@@ -299,9 +339,8 @@ if let render {
                 }
                 if place.down < highest?.down ?? .infinity { highest = place }
             }
-            if let highest { print("\(text.substring(to: found.location).unicodeScalars.count)\t\(highest.down)\t\(highest.across)") }
-            location = NSMaxRange(found)
         }
+        if let highest { print("\(text.substring(to: spot[0].location).unicodeScalars.count)\t\(highest.down)\t\(highest.across)") }
     }
     // The usual size is enough to read on a Retina screen; thumbnail keeps the page's proportions.
     let image = page.thumbnail(of: NSSize(width: renderSize, height: renderSize), for: .cropBox)
@@ -381,18 +420,12 @@ let indexes = Dictionary(sources.map { ($0.key, $0.db) }, uniquingKeysWith: { fi
 
 let formFeed: unichar = 0x0C
 
-/// Marks every match of the terms in `flat` with \u{1} … \u{2}.
+/// Marks every match in `flat` with \u{1} … \u{2}.
 func marked(_ flat: String) -> String {
     let text = flat as NSString
     var ranges: [NSRange] = []
-    for term in terms {
-        var location = 0
-        while location < text.length {
-            let found = find(term, in: text, range: NSRange(location: location, length: text.length - location))
-            guard found.location != NSNotFound, found.length > 0 else { break }
-            if !ranges.contains(where: { NSIntersectionRange($0, found).length > 0 }) { ranges.append(found) }
-            location = NSMaxRange(found)
-        }
+    for range in allSpots(in: text).joined() where !ranges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
+        ranges.append(range)
     }
     var result = ""
     var cursor = 0
@@ -414,14 +447,23 @@ let clean = { (s: String) in
 /// A PDF's pages are separated by form feeds (see TextExtractor.pdfText in the app); PDFs
 /// indexed before that have none, so their pages are unknown until Trouvé reads them again.
 func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, place: String, text: String)] {
-    let maxLines = linesPerFile ?? (onlyFile == nil ? 5 : Int.max)
-    guard maxLines > 0, !terms.isEmpty else { return [] }
+    guard linesPerFile != 0, !terms.isEmpty else { return [] }
     let content: NSString
     do {
         content = try db.content(of: id) as NSString
     } catch {
         fail(error.localizedDescription)
     }
+    if !nearGroups.isEmpty {
+        let found = excerpts(from: content, isPDF: isPDF, near: true)
+        if !found.isEmpty { return found }
+    }
+    return excerpts(from: content, isPDF: isPDF, near: false)
+}
+
+/// The same, from the text itself (see `finders(in:near:)`).
+func excerpts(from content: NSString, isPDF: Bool, near: Bool) -> [(page: Int, place: String, text: String)] {
+    let maxLines = linesPerFile ?? (onlyFile == nil ? 5 : Int.max)
     let length = content.length
     guard length > 0 else { return [] }
     let knowsPages = isPDF && content.range(of: "\u{C}").location != NSNotFound
@@ -431,20 +473,17 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, plac
     var page = 1
     var counted = 0   // form feeds and characters are counted up to here
     var offset = 0
-    // Each term's next occurrence, searched for again only once the cursor has passed it
-    // (searching every term from the cursor each time is far too slow for every match).
-    var next: [NSRange?] = terms.map { _ in nil }
+    // Each one's next match, searched for again only once the cursor has passed it
+    // (searching for every one from the cursor each time is far too slow for every match).
+    let searches = finders(in: content, near: near)
+    var next = searches.map { $0(0) }
     while found.count < maxLines, cursor < length {
-        // The earliest place, from `cursor` on, where any term occurs.
-        var best = NSRange(location: NSNotFound, length: 0)
-        for (index, term) in terms.enumerated() {
-            if next[index].map({ $0.location < cursor }) ?? true {
-                next[index] = find(term, in: content, range: NSRange(location: cursor, length: length - cursor))
-            }
-            let hit = next[index]!   // location NSNotFound (the largest Int) when there are no more
-            if hit.location < best.location { best = hit }
+        // The earliest match from `cursor` on.
+        for (index, search) in searches.enumerated() {
+            if let spot = next[index], spot[0].location < cursor { next[index] = search(cursor) }
         }
-        guard best.location != NSNotFound else { break }
+        guard let spot = next.compactMap({ $0 }).min(by: { $0[0].location < $1[0].location }) else { break }
+        let best = stretch(of: spot)
         for index in counted..<best.location {
             let unit = content.character(at: index)
             if !UTF16.isTrailSurrogate(unit) { offset += 1 }
@@ -454,9 +493,10 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, plac
             }
         }
         counted = best.location
-        // About 60 characters before the match and 140 after, cut at whole words.
+        // About 60 characters before the match and 140 after its first word (or a little after
+        // its last, if NEAR words are farther apart than that), cut at whole words.
         let start = max(0, best.location - 60)
-        let end = min(length, best.location + best.length + 140)
+        let end = min(length, max(NSMaxRange(spot[0]) + 140, NSMaxRange(best) + 40))
         var flat = squeezed(content.substring(with: NSRange(location: start, length: end - start)))
             .trimmingCharacters(in: .whitespaces)
         if start > 0, let space = flat.firstIndex(of: " ") { flat = "…" + flat[flat.index(after: space)...] }
