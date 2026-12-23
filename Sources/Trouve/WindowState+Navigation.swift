@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import TrouveCore
 
 /// Keyboard actions: moving through the folder tree, folding, and moving between panes.
 extension WindowState {
