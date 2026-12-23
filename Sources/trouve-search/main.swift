@@ -450,9 +450,15 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, plac
     guard linesPerFile != 0, !terms.isEmpty else { return [] }
     let content: NSString
     do {
-        // Copied to UTF-16: looking up places in a Swift string's NSString is much slower.
-        let units = Array(try db.content(of: id).utf16)
-        content = NSString(characters: units, length: units.count)
+        let text = try db.content(of: id)
+        if nearGroups.isEmpty {
+            content = text as NSString
+        } else {
+            // Copied to UTF-16: NEAR reads the words around many places, which is much slower
+            // in a Swift string's NSString. (Other searches would only lose time to the copy.)
+            let units = Array(text.utf16)
+            content = NSString(characters: units, length: units.count)
+        }
     } catch {
         fail(error.localizedDescription)
     }
