@@ -345,6 +345,7 @@ private struct BookOrbitCover: View {
 
 struct BookOrbitSettings: View {
     private var bookOrbit: BookOrbit { .shared }
+    @Environment(AppModel.self) private var app
     @State private var keyDraft = ""
 
     var body: some View {
@@ -367,6 +368,17 @@ struct BookOrbitSettings: View {
             } footer: {
                 Text("Make a key in BookOrbit under Settings ▸ You ▸ API keys. A read-only key is enough to browse. Opening books in Readest also needs its “Download books” permission, and linking shelves to collections needs a “Read and write” key. The key is kept in your keychain.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            // Like Excluded Folders, for the database of the window used last.
+            if model.isSetUp, let session = app.lastActiveWindow?.session {
+                Section {
+                    Toggle("Show BookOrbit in “\(session.displayName)”", isOn: Binding(
+                        get: { session.showsBookOrbit },
+                        set: { session.showsBookOrbit = $0 }))
+                } footer: {
+                    Text("Turned off, this database leaves BookOrbit out of its sidebar, shelves and searches. Nothing is taken off a shelf. The other settings here are for every database.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             if !model.allLibraries.isEmpty {
                 Section {

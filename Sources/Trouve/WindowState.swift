@@ -250,7 +250,8 @@ final class WindowState {
 
     /// The BookOrbit list being shown instead of files, if any.
     var selectedBookOrbitList: BookOrbitList.ID? {
-        guard sidebarSelection.contains(sidebarAnchor), case .bookOrbit(let id) = sidebarAnchor else { return nil }
+        guard session.showsBookOrbit, sidebarSelection.contains(sidebarAnchor),
+              case .bookOrbit(let id) = sidebarAnchor else { return nil }
         return id
     }
 
@@ -407,6 +408,7 @@ final class WindowState {
     /// The ebooks to list along with the files: a shelf's own (when it's shown), or those
     /// matching an All Folders search by title or author.
     private func ebookRows(searching: Bool, everywhere: Bool, words: String) -> [FileItem] {
+        guard session.showsBookOrbit else { return [] }
         if let shelf = shownShelf { return EbookShelves.shared.items(on: shelf, order: session.order(of: shelf)) }
         if searching && everywhere { return EbookShelves.shared.items(matching: words) }
         return []
@@ -792,6 +794,14 @@ extension WindowState: SessionObserver {
             }
             if deletedShowing { selectSidebar(.allFiles) }
         case .recentDaysChanged:
+            reload()
+        case .bookOrbitShownChanged:
+            // A BookOrbit list that's showing gives way to All Files.
+            let showingList = sidebarSelection.contains { item in
+                if case .bookOrbit = item { return true }
+                return false
+            }
+            if !session.showsBookOrbit && showingList { selectSidebar(.allFiles) }
             reload()
         }
     }

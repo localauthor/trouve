@@ -28,6 +28,15 @@ struct DatabaseLibraryTests {
         #expect(names() == ["Default", "research", "Teaching"])
     }
 
+    @Test func showsBookOrbitUnlessTurnedOff() throws {
+        let made = try library.create(named: "Teaching")
+        #expect(made.showsBookOrbit)
+        try #"{"showBookOrbit": false}"#.write(to: made.settingsURL, atomically: true, encoding: .utf8)
+        #expect(!made.showsBookOrbit)
+        try library.rename(made, to: "Classes")   // other settings are kept
+        #expect(!made.showsBookOrbit)
+    }
+
     @Test func createWritesTheNameAndNoIndex() throws {
         let made = try library.create(named: "  Test  ")
         #expect(made.name == "Test")

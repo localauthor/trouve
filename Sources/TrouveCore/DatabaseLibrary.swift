@@ -151,6 +151,14 @@ public struct DatabaseLibrary: Sendable {
 }
 
 extension DatabaseLocation {
+    /// Whether the database shows BookOrbit and its ebooks: settings.json's "showBookOrbit",
+    /// on unless turned off.
+    public var showsBookOrbit: Bool {
+        guard let data = try? Data(contentsOf: settingsURL),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return true }
+        return object["showBookOrbit"] as? Bool ?? true
+    }
+
     /// The main database (its folder is "Default.trouvedb", whatever it's called now):
     /// always indexed, can't be deleted, and the one trouve-search reads.
     public var isDefault: Bool { name == Self.defaultName }
