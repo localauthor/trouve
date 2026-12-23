@@ -148,10 +148,11 @@ struct FileListView: View {
                 }
             }
         }
-        // Files dropped here from Finder are moved into the selected folder (⌥: copied),
+        // Files dropped here from Finder are moved or copied into the selected folder (see FileDrop.swift),
         // or put on the shelf shown.
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            let copy = NSEvent.modifierFlags.contains(.option)
+            let held = NSEvent.modifierFlags
+            let action = DropAction(option: held.contains(.option), command: held.contains(.command))
             let group = DispatchGroup()
             let urls = OSAllocatedUnfairLock(initialState: [URL]())   // filled in on other threads
             for provider in providers {
@@ -166,7 +167,7 @@ struct FileListView: View {
                 if let shelf = state.shownShelf {
                     state.placeFiles(at: dropped, on: shelf)
                 } else {
-                    state.dropFiles(dropped, copy: copy)
+                    state.dropFiles(dropped, action: action)
                 }
             }
             return true

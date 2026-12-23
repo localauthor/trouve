@@ -178,11 +178,22 @@ struct TagEditorSheet: View {
         let counts = Dictionary(edit.items.flatMap(\.tags).map { ($0, 1) }, uniquingKeysWith: +)
         var tags = Set(state.session.knownTags())
         tags.formUnion(counts.keys)
-        allTags = tags.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        for tag in allTags {
+        for tag in tags {
             let count = counts[tag] ?? 0
             let choice: Bool? = count == 0 ? false : (count == edit.items.count ? true : nil)
             choices.updateValue(choice, forKey: tag)   // (plain "=" with nil would remove the entry)
+        }
+        // Ticked tags first, then mixed, then the rest. The order is set here only,
+        // so rows don't move while you click them.
+        func rank(_ tag: String) -> Int {
+            switch counts[tag] ?? 0 {
+            case edit.items.count: 0
+            case 0: 2
+            default: 1
+            }
+        }
+        allTags = tags.sorted {
+            rank($0) != rank($1) ? rank($0) < rank($1) : $0.localizedStandardCompare($1) == .orderedAscending
         }
         newTagFocused = true
     }
@@ -202,9 +213,10 @@ struct TagEditorSheet: View {
         // Reuse an existing tag if only the capitals differ.
         let existing = allTags.first { $0.caseInsensitiveCompare(tag) == .orderedSame }
         let name = existing ?? tag
-        if existing == nil {
-            allTags.append(name)
-            allTags.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+        // A tag you type moves to the top, so you can see it's ticked.
+        if (choices[name] ?? false) != true {
+            allTags.removeAll { $0 == name }
+            allTags.insert(name, at: 0)
         }
         choices.updateValue(true, forKey: name)
         newTag = ""

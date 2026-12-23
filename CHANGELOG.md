@@ -3,6 +3,11 @@
 What's new in each release. `release.sh` copies the section for the version you give it into
 the release's notes, so add that section (`## 0.4`, say) before releasing.
 
+## 0.4
+
+- The Tags window (⌘T) lists ticked tags first.
+- Files dropped on the list from another disk are now copied, not moved, as in Finder. Hold ⌘ to move them.
+
 ## 0.3
 
 - Emacs: PDF results now open in your Mac's default PDF app. It goes to the matching page in PDF Expert and Preview; other apps just open the file, and Emacs shows the page number. Update `consult-trouve.el` to get this.

@@ -105,7 +105,7 @@ The build is signed only for this Mac. If you copy `Trouvé.app` to another Mac,
 | Add a Finder comment | Click **Comments** in the file's details, type, and press Return (or click away; Esc undoes). Trouvé saves it through Finder, so Get Info shows it too; the first time, macOS asks whether Trouvé may control Finder. The search box finds words in comments; `comment:` looks only there. |
 | Drag files to other apps | Drag files from the list into Finder, Mail, a document… |
 | Watch a folder by dragging | Drag folders from Finder onto the sidebar. (Files dropped on the sidebar are ignored.) |
-| Move files in | Drop files from Finder onto the file list to move them into the selected folder (⌥ to copy; ⌘Z undoes). With no single folder selected, Trouvé asks which. |
+| Move files in | Drop files from Finder onto the file list to put them in the selected folder. As in Finder, files on the same disk are moved and files from another disk are copied; hold ⌥ to copy or ⌘ to move either way. ⌘Z undoes it. With no single folder selected, Trouvé asks which. |
 | Search from any app | ⌥Space opens a quick search panel (change or turn off the key in Settings). |
 | Search only some folders | Select the folder(s) in the sidebar, then choose **This Folder** (or **These Folders**) in the search box's menu. Or search first, then click a folder in the sidebar: the search moves there (All Files: back to all folders) until you clear it. |
 | Clear the search | Esc, or the ⓧ in the search box |
