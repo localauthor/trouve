@@ -22,10 +22,12 @@ import TrouveCore
 //       has three more parts: about where its match starts, in characters from the start of
 //       the text (of the page, for a PDF), the match itself, and the 60 characters after it
 //       (to find it in the file).
-//   trouve-search --render PAGE PDF OUT [--] QUERY...
-//       Draws page PAGE of PDF into the PNG file OUT, with the search terms highlighted.
-//       Prints a line for each match: "offset TAB down", where it starts in characters from the
-//       start of the page's text, and how far down the page it is, from 0 (top) to 1.
+//   trouve-search --render PAGE PDF OUT [--size PIXELS] [--] QUERY...
+//       Draws page PAGE of PDF into the PNG file OUT, with the search terms highlighted. Its
+//       longer side is PIXELS long (1800 unless given).
+//       Prints a line for each match: "offset TAB down TAB across", where it starts in characters
+//       from the start of the page's text, and how far down (from the top) and across (from the
+//       left) the page it is, from 0 to 1.
 //   trouve-search --list-dbs
 //       The databases' names, one per line, the main one first.
 //   trouve-search --list-shelves
@@ -63,6 +65,7 @@ var limit = 100
 var linesPerFile: Int?       // --lines; 5, or with --file every one
 var onlyFile: String?        // --file PATH
 var render: (page: Int, pdf: String, out: String)?
+var renderSize = 1800        // --size
 var folders: [String] = []
 var pagePDF: String?
 var termsOnly = false
@@ -90,6 +93,9 @@ while !arguments.isEmpty {
         guard arguments.count >= 3, let number = Int(arguments[0]) else { fail("--render needs PAGE PDF OUT") }
         render = (number, (arguments[1] as NSString).expandingTildeInPath, (arguments[2] as NSString).expandingTildeInPath)
         arguments.removeFirst(3)
+    case "--size":
+        guard let value = arguments.first.flatMap(Int.init), (1...10_000).contains(value) else { fail("--size needs a number of pixels") }
+        renderSize = value; arguments.removeFirst()
     case "--in":
         guard let value = arguments.first else { fail("--in needs a folder") }
         folders.append((value as NSString).expandingTildeInPath); arguments.removeFirst()
@@ -121,7 +127,7 @@ while !arguments.isEmpty {
             usage: trouve-search [--db NAME]... [--all] [--limit N] [--lines N] [--in FOLDER]... QUERY
                    trouve-search --page PDF QUERY
                    trouve-search --file PATH QUERY
-                   trouve-search --render PAGE PDF OUT QUERY
+                   trouve-search --render PAGE PDF OUT [--size PIXELS] QUERY
                    trouve-search --terms QUERY
                    trouve-search --list-dbs
                    trouve-search --list-shelves
@@ -277,27 +283,28 @@ if let render {
         while location < text.length {
             let found = find(term, in: text, range: NSRange(location: location, length: text.length - location))
             guard found.location != NSNotFound, found.length > 0 else { break }
-            var highest: Double?
+            var highest: (down: CGFloat, across: CGFloat)?
             // Highlights are added to the copy in memory only; the PDF is never saved.
             for line in page.selection(for: found)?.selectionsByLine() ?? [] {
                 let bounds = line.bounds(for: page)
                 page.addAnnotation(PDFAnnotation(bounds: bounds, forType: .highlight, withProperties: nil))
                 // `bounds` ignores the page's rotation, so what counts as "down" depends on it.
-                let down: CGFloat
+                let right = (bounds.midX - box.minX) / box.width, up = (bounds.midY - box.minY) / box.height
+                let place: (down: CGFloat, across: CGFloat)
                 switch ((page.rotation % 360) + 360) % 360 {
-                case 90: down = (bounds.midX - box.minX) / box.width
-                case 180: down = (bounds.midY - box.minY) / box.height
-                case 270: down = (box.maxX - bounds.midX) / box.width
-                default: down = (box.maxY - bounds.midY) / box.height
+                case 90: place = (right, up)
+                case 180: place = (up, 1 - right)
+                case 270: place = (1 - right, 1 - up)
+                default: place = (1 - up, right)
                 }
-                highest = min(Double(down), highest ?? Double(down))
+                if place.down < highest?.down ?? .infinity { highest = place }
             }
-            if let highest { print("\(text.substring(to: found.location).unicodeScalars.count)\t\(highest)") }
+            if let highest { print("\(text.substring(to: found.location).unicodeScalars.count)\t\(highest.down)\t\(highest.across)") }
             location = NSMaxRange(found)
         }
     }
-    // Big enough to read on a Retina screen; thumbnail keeps the page's proportions.
-    let image = page.thumbnail(of: NSSize(width: 1800, height: 1800), for: .cropBox)
+    // The usual size is enough to read on a Retina screen; thumbnail keeps the page's proportions.
+    let image = page.thumbnail(of: NSSize(width: renderSize, height: renderSize), for: .cropBox)
     guard let tiff = image.tiffRepresentation,
           let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { fail("Could not draw the page") }
     do {
