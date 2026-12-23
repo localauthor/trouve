@@ -6,8 +6,6 @@ import TrouveCore
 struct TextNote: Equatable, Sendable {
     var text: String
     var help: String
-    /// The file is waiting to be downloaded (see `FileInfo`, which then looks out for it).
-    var waitsForDownload = false
 
     /// Opens a PDF without text to see why, so call it off the main thread.
     static func note(for url: URL, in db: IndexDatabase) -> TextNote? {
@@ -17,8 +15,7 @@ struct TextNote: Equatable, Sendable {
         switch state.unread {
         case .onlineOnly:
             return TextNote(text: "Online only: text not searchable",
-                            help: "This file isn't downloaded to this Mac. Trouvé reads its text once it is.",
-                            waitsForDownload: true)
+                            help: "This file isn't downloaded to this Mac. Trouvé reads its text once it is.")
         case .failed:
             return TextNote(text: "Couldn't be read",
                             help: "Trouvé couldn't open this file, so its text isn't searchable. It tries again the next time it starts.")

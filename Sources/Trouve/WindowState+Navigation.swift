@@ -164,7 +164,8 @@ extension WindowState {
     /// Whether PreviewPane shows a find box: over a PDF, and over other files shown as text.
     private var previewHasFindBox: Bool {
         guard selectedBookOrbitList == nil, let item = selectedItem,
-              !item.isFolder, !EbookShelves.isEbook(item) else { return false }
+              !item.isFolder, !EbookShelves.isEbook(item),
+              !FileContents.isOnlineOnly(item.url) else { return false }   // a Download button instead
         return item.url.pathExtension.lowercased() == "pdf" || preferences.previewAsText
     }
 

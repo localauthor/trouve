@@ -49,8 +49,12 @@ struct PreviewPane: View {
         }
     }
 
+    private func preview(of item: FileItem) -> some View {
+        OnlineOnlyGate(item: item, indexer: state.session.indexer) { filePreview(of: item) }
+    }
+
     /// PDFs get a real PDF viewer (so you can select and copy text); everything else uses Quick Look.
-    @ViewBuilder private func preview(of item: FileItem) -> some View {
+    @ViewBuilder private func filePreview(of item: FileItem) -> some View {
         if item.url.pathExtension.lowercased() == "pdf" {
             VStack(spacing: 0) {
                 FindBar(find: state.pdfFind, noun: "PDF", focusRequest: state.findBoxRequest,
@@ -133,13 +137,16 @@ private struct FileInfo: View {
                     .help("Show this file in a Finder window (⇧⌘R)")
             }
         }
-        .task(id: item.path) {
+        // The date in the index changes once a downloaded file has been read.
+        .task(id: [item.path, String(item.modified.timeIntervalSince1970)]) {
             // Only PDFs have a page count; reading it opens the file, so do it off the main thread.
+            // An online-only one isn't opened (that would download it): the index may know.
             pageCount = nil
             guard item.url.pathExtension.lowercased() == "pdf" else { return }
-            let url = item.url
-            let count = await Task.detached(priority: .utility) {
-                CGPDFDocument(url as CFURL)?.numberOfPages
+            let url = item.url, indexed = item.pages
+            let count = await Task.detached(priority: .utility) { () -> Int? in
+                if FileContents.isOnlineOnly(url) { return indexed > 0 ? indexed : nil }
+                return CGPDFDocument(url as CFURL)?.numberOfPages
             }.value
             if !Task.isCancelled { pageCount = count }
         }
@@ -155,19 +162,10 @@ private struct FileInfo: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The preview downloads an online-only file. Once that's done, the indexer is told, in
-    /// case macOS doesn't report it as a change.
     private func updateTextNote() async {
         let url = item.url, db = state.session.db
         let note = await Task.detached(priority: .utility) { TextNote.note(for: url, in: db) }.value
-        guard !Task.isCancelled else { return }
-        textNote = note
-        guard note?.waitsForDownload == true else { return }
-        while await Task.detached(priority: .utility, operation: { FileContents.isOnlineOnly(url) }).value {
-            try? await Task.sleep(for: .seconds(2))
-            if Task.isCancelled { return }
-        }
-        if !Task.isCancelled { state.session.indexer.update(paths: [url.path: false]) }
+        if !Task.isCancelled { textNote = note }
     }
 
     /// The file's folder as "Documents › Work › Reports": counted from the home
