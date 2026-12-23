@@ -28,7 +28,7 @@
 ;; Narrowing: type "p SPC" for PDFs, "o SPC" Org, "e SPC" EPUB, "d SPC"
 ;; Word, at the start of the input (see `consult-trouve-narrow').
 ;;
-;; Every match in one file (a trial): press `consult-trouve-all-key' (C-l)
+;; Every match in one file: press `consult-trouve-all-key' (C-l)
 ;; on a result to list every passage in that file, with a preview as you
 ;; move: the page itself for PDFs, the file for text files.  C-M-v and
 ;; C-M-S-v scroll the preview, S- with an arrow key scrolls it a little,
@@ -135,7 +135,7 @@ Trouvé shows them (case doesn't matter)."
 
 (defface consult-trouve-folder
   '((t :inherit shadow))
-  "Face for the folder and page count in the group titles.")
+  "Face for the folder in the group titles.")
 
 (defface consult-trouve-database
   '((t :inherit consult-key))
@@ -219,13 +219,12 @@ Trouvé's -word exclusions for command-line options."
   (let ((ext (downcase (or (file-name-extension path) ""))))
     (car (seq-find (lambda (entry) (member ext (cddr entry))) consult-trouve-narrow))))
 
-(defun consult-trouve--where (path pages)
-  "PATH's abbreviated folder, with its page count when PAGES > 0.
+(defun consult-trouve--where (path)
+  "PATH's abbreviated folder.
 A BookOrbit ebook has no folder."
   (if (consult-trouve--ebook-p path)
       "BookOrbit"
-    (concat (abbreviate-file-name (file-name-directory path))
-            (if (> pages 0) (format " · %d pp." pages) ""))))
+    (abbreviate-file-name (file-name-directory path))))
 
 (defun consult-trouve--fit-folder (folder room)
   "FOLDER (ending in a slash) cut to ROOM columns by dropping middle folders.
@@ -242,18 +241,13 @@ The first folder and as many of the last ones as fit are kept:
           (when (<= (string-width try) room) (setq short try))))
       (or short "…/"))))
 
-(defun consult-trouve--title (path pages &optional databases)
-  "Group title for PATH, a file with PAGES pages: its folder, name and page count.
+(defun consult-trouve--title (path &optional databases)
+  "Group title for the file at PATH: its folder and name.
 Middle folders are left out when the line would be too wide for the frame.
 DATABASES, when the search was over several, are the ones it is in."
   (let* ((ebook (consult-trouve--ebook-p path))
          (name (consult-trouve--name path))
-         (after (concat (cond (ebook "  BookOrbit")
-                              ((> pages 0) (format " · %d pp." pages)))
-                        (when databases
-                          (concat "  [" (string-join databases ", ") "]"))))
-         (count (length (cond (ebook "  BookOrbit")
-                              ((> pages 0) (format " · %d pp." pages)))))
+         (after (consult-trouve--in-databases databases))
          ;; The 10 columns are for the lines Vertico draws around a title.
          (folder (if ebook ""
                    (consult-trouve--fit-folder
@@ -261,10 +255,16 @@ DATABASES, when the search was over several, are the ones it is in."
                     (- (frame-width) (string-width name) (string-width after) 10)))))
     (concat (propertize folder 'face 'consult-trouve-folder)
             (propertize name 'face 'consult-trouve-name)
-            (propertize (substring after 0 count) 'face 'consult-trouve-folder)
-            (propertize (substring after count) 'face 'consult-trouve-database)
+            (when ebook (propertize "  BookOrbit" 'face 'consult-trouve-folder))
+            after
             ;; Invisible, so two files whose shortened titles read the same stay apart.
             (propertize (concat " " path) 'invisible t))))
+
+(defun consult-trouve--in-databases (databases)
+  "The names of DATABASES in brackets, or \"\" when there are none."
+  (if databases
+      (propertize (concat "  [" (string-join databases ", ") "]") 'face 'consult-trouve-database)
+    ""))
 
 (defun consult-trouve--name-terms (query)
   "The words and phrases of QUERY that are looked for in file names.
@@ -316,16 +316,12 @@ Those are the plain ones and the ones after name: or title:."
               ;; As in `consult-trouve--title'.
               (propertize (concat " " folder) 'invisible t)))))
 
-(defun consult-trouve--file-line (path pages databases)
+(defun consult-trouve--file-line (path databases)
   "Line for the file at PATH itself, when no lines in it match.
-PAGES and DATABASES are as in `consult-trouve--title'."
+DATABASES are as in `consult-trouve--title'."
   (concat "  "
           (consult-trouve--highlight-name (consult-trouve--name path) (or consult-trouve--query ""))
-          (when (> pages 0)
-            (propertize (format " · %d pp." pages) 'face 'consult-trouve-folder))
-          (when databases
-            (propertize (concat "  [" (string-join databases ", ") "]")
-                        'face 'consult-trouve-database))))
+          (consult-trouve--in-databases databases)))
 
 (defun consult-trouve--format (lines)
   "Turn trouve-search output LINES into candidates, one per matching line."
@@ -333,22 +329,21 @@ PAGES and DATABASES are as in `consult-trouve--title'."
     (dolist (line lines (nreverse result))
       (pcase (split-string line "\t")
         ;; A fifth field, when several databases were searched: the ones the file is in.
-        (`(,path ,kind ,pages ,excerpts . ,more)
+        (`(,path ,kind ,_pages ,excerpts . ,more)
          (consult-trouve--remember-ebook path kind)
-         (let* ((pages (string-to-number pages))
-                (parts (split-string excerpts "\x1e" t))
+         (let* ((parts (split-string excerpts "\x1e" t))
                 (databases (and (car more) (split-string (car more) "\x1f" t)))
                 (props (list 'consult-trouve--path path
                              'consult-trouve--group
                              (if parts
-                                 (consult-trouve--title path pages databases)
+                                 (consult-trouve--title path databases)
                                (consult-trouve--folder-title path))
                              'consult-trouve--type (consult-trouve--narrow-key path)))
                 ;; Invisible, so lines that read the same in two files stay apart.
                 (tag (propertize (concat " " path) 'invisible t)))
            (if (null parts)
                (push (apply #'propertize
-                            (concat (consult-trouve--file-line path pages databases) tag)
+                            (concat (consult-trouve--file-line path databases) tag)
                             props)
                      result)
              (dolist (part parts)
@@ -900,7 +895,7 @@ They come from the main database, or the first of `consult-trouve-databases'."
     (mapcar
      (lambda (line)
        ;; path TAB kind TAB pages TAB last page TAB its label TAB when
-       (pcase-let ((`(,path ,kind ,pages ,page ,label ,when) (split-string line "\t")))
+       (pcase-let ((`(,path ,kind ,_pages ,page ,label ,when) (split-string line "\t")))
          (consult-trouve--remember-ebook path kind)
          (let ((page (and page (not (string-empty-p page)) (string-to-number page))))
            (propertize
@@ -908,7 +903,7 @@ They come from the main database, or the first of `consult-trouve-databases'."
                     (when page
                       (propertize (format "  p. %s · %s" label (consult-trouve--ago (string-to-number when)))
                                   'face 'consult-trouve-page))
-                    (propertize (concat "  " (consult-trouve--where path (string-to-number pages)))
+                    (propertize (concat "  " (consult-trouve--where path))
                                 'face 'consult-trouve-folder))
             'consult-trouve--path path
             'consult-trouve--page page
