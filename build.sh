@@ -16,6 +16,12 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp ".build/release/Trouve" "$APP/Contents/MacOS/Trouve"
 cp "Info.plist" "$APP/Contents/Info.plist"
+# The version in About Trouvé: the last release's number (its tag, "v0.2") and the number of
+# commits, as release.sh counts them. Without git or a tag, Info.plist's own numbers stay.
+if TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)"; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${TAG#v}" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD)" "$APP/Contents/Info.plist"
+fi
 cp "Icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"   # made by Icon/make-icon.sh
 
 # Sign with the same certificate every time, so macOS remembers the folder access you
