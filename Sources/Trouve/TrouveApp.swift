@@ -99,6 +99,9 @@ struct AppCommands: Commands {
     var body: some Commands {
         @Bindable var preferences = model.preferences
         let noSelection = selection.isEmpty
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { UpdateCheck.run() }   // see UpdateCheck.swift
+        }
         CommandGroup(replacing: .newItem) {
             // A new window on the database this window shows (the one used last if none is in front).
             Button("New Window") {
