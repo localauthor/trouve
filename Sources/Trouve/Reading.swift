@@ -523,6 +523,7 @@ private struct FileMenu: View {
         ReadingMenu(state: state, ids: ids)
         if !onlyEbooks {
             Button("Tags…") { state.beginEditingTags(ids) }
+            if state.hasPDF(ids) { Button("Copy Highlights and Notes") { state.copyHighlights(ids) } }
             Divider()
             Button("Move to Trash") { state.moveToTrash(ids) }
         }

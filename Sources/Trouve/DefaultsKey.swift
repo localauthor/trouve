@@ -8,6 +8,8 @@ enum DefaultsKey {
     static let previewBelow = "previewBelow"
     static let showInfo = "showInfo"
     static let previewAsText = "previewAsText"
+    /// Markdown or Org, for Copy Highlights and Notes.
+    static let highlightCopyFormat = "highlightCopyFormat"
     static let showSearchExcerpts = "showSearchExcerpts"
     static let epubTextIndexed = "epubTextIndexed"
     static let sidebarSelectionPaths = "sidebarSelectionPaths"
