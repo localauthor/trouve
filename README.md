@@ -325,9 +325,16 @@ If you built from source, you can point `:load-path` at the repository's `emacs`
 `M-x consult-trouve` shows results as you type, grouped by file, with up to 5 matching lines
 each. It searches the main database, or those in `consult-trouve-databases` (a list of names,
 or `'all`); `C-u M-x consult-trouve` asks which (several allowed, or All), and then each
-file's title shows the databases it's in. `p SPC`, `o SPC`, `e SPC`, `d SPC` narrow to PDFs, Org, EPUB, Word. Picking a line in a PDF opens in PDF Expert at that
-page (Emacs presses Go to Page, so it needs Accessibility permission the first
-time); text files open in Emacs at that line; other files open in their default app.
+file's title shows the databases it's in. `p SPC`, `o SPC`, `e SPC`, `d SPC` narrow to PDFs, Org, EPUB, Word. Picking a line in a PDF opens it in your Mac's
+default PDF app; text files open in Emacs at that line; other files open in their default app.
+
+In PDF Expert and Preview a PDF also opens at the matching page. Emacs presses Go to Page
+there, so it needs Accessibility permission the first time. Other PDF apps just open the file
+(see `consult-trouve-page-apps` to add one). To use an app other than the default, name it:
+
+```elisp
+(setq consult-trouve-pdf-app "PDF Expert")
+```
 
 `C-l` on a result lists every match in that file and previews each as you move: the page for a
 PDF, the passage for a text file. `C-M-v`/`C-M-S-v`, Shift with an arrow key or the trackpad scroll
@@ -335,7 +342,7 @@ the preview; `C-=`/`C--` (or with ⌘, or a pinch) zoom a PDF page, and `C-0` fi
 `C-l` again goes back to the search.
 
 `M-x consult-trouve-shelf` asks for a shelf and lists its files (in the order you put them)
-with their last page; picking a PDF opens it in PDF Expert at that page.
+with their last page; picking a PDF opens it, at that page in PDF Expert or Preview.
 
 ## The code (in `Sources/Trouve/`)
 
