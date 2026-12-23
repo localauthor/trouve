@@ -2,6 +2,7 @@
 # Makes a Trouvé download other people can open: builds the app for Apple silicon and Intel,
 # signs it with your Apple Developer ID, has Apple notarize it, and zips it.
 # Nothing is published: the last line printed is the command that does that.
+# First add a "## <version>" section to CHANGELOG.md saying what's new, and commit and push it.
 #
 # Usage:  ./release.sh 0.1        (the version number)
 #
@@ -27,6 +28,10 @@ APP="$OUT/Trouvé.app"
 ZIP="$OUT/Trouve-$VERSION.zip"
 
 # --- Checks, before anything slow ---
+
+# What's new: the lines under "## $VERSION" in CHANGELOG.md, up to the next version.
+CHANGES="$(awk -v heading="## $VERSION" '$0 == heading { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md)"
+[[ "$CHANGES" =~ [^[:space:]] ]] || fail "CHANGELOG.md says nothing about ${VERSION}. Add a \"## $VERSION\" section, then commit and push it."
 
 # The download has to match the source code it's published with (the GPL asks for that too).
 [ -z "$(git status --porcelain)" ] || fail "there are changes that aren't committed. Commit or undo them first."
@@ -116,8 +121,11 @@ rm "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 spctl --assess --type exec --verbose "$APP"
 
+NOTES="$OUT/notes.md"
+printf '%s\n\n%s\n' "$CHANGES" "An early release: use it at your own risk, and keep backups. Needs macOS 14 or later." > "$NOTES"
+
 echo
 echo "Done: $ZIP"
 echo "Try it first: unzip it somewhere else and open the app. Then publish it as an early release with:"
 echo
-echo "gh release create v$VERSION \"$ZIP\" --target $COMMIT --prerelease --title \"Trouvé $VERSION (early release)\" --notes \"An early release: use it at your own risk, and keep backups. Needs macOS 14 or later.\""
+echo "gh release create v$VERSION \"$ZIP\" --target $COMMIT --prerelease --title \"Trouvé $VERSION (early release)\" --notes-file \"$NOTES\""

@@ -1,0 +1,21 @@
+# Changes
+
+What's new in each release. `release.sh` copies the section for the version you give it into
+the release's notes, so add that section (`## 0.4`, say) before releasing.
+
+## 0.3
+
+- Emacs: PDF results now open in your Mac's default PDF app. It goes to the matching page in PDF Expert and Preview; other apps just open the file, and Emacs shows the page number. Update `consult-trouve.el` to get this.
+
+## 0.2
+
+- **Copy Highlights and Notes** (Edit menu, or right-click a PDF): puts them on the clipboard with page numbers, as Markdown or Org (Settings ▸ General).
+- The command-line search for Emacs, `trouve-search`, now comes inside the app, so you no longer need to build it.
+- Emacs: press `C-l` on a result to list every match in that file, with a preview you can scroll and zoom.
+- Emacs: clearer group titles, a fix for `name:` searches, and `NEAR` searches now mark only the places where the words are close together.
+
+To get the Emacs changes, update `consult-trouve.el` too.
+
+## 0.1
+
+The first release.
