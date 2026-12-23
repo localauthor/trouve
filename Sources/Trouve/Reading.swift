@@ -651,7 +651,9 @@ final class CoverCache {
 
     /// Quick Look calls back on its own queue, so this must not be on the main actor: a
     /// main-actor callback there is a crash (Swift checks where it runs).
+    /// None for an online-only file: making one would download it.
     nonisolated private static func thumbnail(of url: URL) async -> CGImage? {
+        if FileContents.isOnlineOnly(url) { return nil }
         let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 240, height: 320),
                                                    scale: 2, representationTypes: .thumbnail)
         return await withCheckedContinuation { (done: CheckedContinuation<CGImage?, Never>) in

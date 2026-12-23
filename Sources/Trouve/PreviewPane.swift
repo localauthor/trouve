@@ -49,8 +49,12 @@ struct PreviewPane: View {
         }
     }
 
+    private func preview(of item: FileItem) -> some View {
+        OnlineOnlyGate(item: item, indexer: state.session.indexer) { filePreview(of: item) }
+    }
+
     /// PDFs get a real PDF viewer (so you can select and copy text); everything else uses Quick Look.
-    @ViewBuilder private func preview(of item: FileItem) -> some View {
+    @ViewBuilder private func filePreview(of item: FileItem) -> some View {
         if item.url.pathExtension.lowercased() == "pdf" {
             VStack(spacing: 0) {
                 FindBar(find: state.pdfFind, noun: "PDF", focusRequest: state.findBoxRequest,
@@ -101,6 +105,8 @@ private struct FileInfo: View {
     @State private var pageCount: Int?
     /// Where you were when Trouvé last showed this PDF (see PageTracker).
     @State private var lastPage: LastPage?
+    /// Why its text can't be searched, if it can't.
+    @State private var textNote: TextNote?
 
     var body: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
@@ -108,6 +114,7 @@ private struct FileInfo: View {
             row("Kind", item.kind)
             row("Size", ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
             if let pageCount { row("Pages", pageCount.formatted()) }
+            if let textNote { row("Text", textNote.text).help(textNote.help) }
             if let lastPage { row("Last page", lastPage.text(total: true)) }
             row("Modified", item.modified.formatted(date: .abbreviated, time: .shortened))
             GridRow {
@@ -130,16 +137,21 @@ private struct FileInfo: View {
                     .help("Show this file in a Finder window (⇧⌘R)")
             }
         }
-        .task(id: item.path) {
+        // The date in the index changes once a downloaded file has been read.
+        .task(id: [item.path, String(item.modified.timeIntervalSince1970)]) {
             // Only PDFs have a page count; reading it opens the file, so do it off the main thread.
+            // An online-only one isn't opened (that would download it): the index may know.
             pageCount = nil
             guard item.url.pathExtension.lowercased() == "pdf" else { return }
-            let url = item.url
-            let count = await Task.detached(priority: .utility) {
-                CGPDFDocument(url as CFURL)?.numberOfPages
+            let url = item.url, indexed = item.pages
+            let count = await Task.detached(priority: .utility) { () -> Int? in
+                if FileContents.isOnlineOnly(url) { return indexed > 0 ? indexed : nil }
+                return CGPDFDocument(url as CFURL)?.numberOfPages
             }.value
             if !Task.isCancelled { pageCount = count }
         }
+        // The item changes when the index has read the file, so the note is then made again.
+        .task(id: item) { await updateTextNote() }
         .task(id: [item.path, String(state.session.readingRevision)]) {
             let found = await state.session.lastPage(of: item.path)
             if !Task.isCancelled { lastPage = found }
@@ -148,6 +160,12 @@ private struct FileInfo: View {
         .textSelection(.enabled)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func updateTextNote() async {
+        let url = item.url, db = state.session.db
+        let note = await Task.detached(priority: .utility) { TextNote.note(for: url, in: db) }.value
+        if !Task.isCancelled { textNote = note }
     }
 
     /// The file's folder as "Documents › Work › Reports": counted from the home

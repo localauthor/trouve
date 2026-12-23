@@ -23,6 +23,15 @@ enum TextExtractor {
     ]
     private static let htmlExtensions: Set<String> = ["html", "htm", "xhtml"]
 
+    /// Whether files with this extension (in lower case) have text that's read.
+    static func reads(_ ext: String) -> Bool {
+        ext == "pdf" || ext == "epub" || richTextTypes[ext] != nil || htmlExtensions.contains(ext) || isPlainText(ext)
+    }
+
+    private static func isPlainText(_ ext: String) -> Bool {
+        plainTextExtensions.contains(ext) || (UTType(filenameExtension: ext)?.conforms(to: .plainText) ?? false)
+    }
+
     /// The text of a file, and whether all of it was read. Only a PDF can come back
     /// unfinished: when `deadline` passes before its last page. Read it again with no
     /// deadline to get every page. `shouldStop` returning true also stops a PDF at its next
@@ -43,7 +52,7 @@ enum TextExtractor {
             // HTML is stripped by hand: NSAttributedString's HTML reader needs the main
             // thread and would freeze the window during indexing.
             text = HTMLText.plainText(from: readPlainText(url))
-        } else if plainTextExtensions.contains(ext) || (UTType(filenameExtension: ext)?.conforms(to: .plainText) ?? false) {
+        } else if isPlainText(ext) {
             text = readPlainText(url)
         } else {
             text = ""
