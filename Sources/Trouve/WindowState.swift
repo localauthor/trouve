@@ -135,6 +135,8 @@ final class WindowState {
     /// The same for a file shown as text (see TextPreview.swift).
     @ObservationIgnored let textFind = TextFindModel()
     @ObservationIgnored var itemsByID: [Int64: FileItem] = [:]
+    /// Goes up when the selected file's details change while it stays selected (see `setItems`).
+    private var selectedItemChanges = 0
     @ObservationIgnored var pendingRecent: DispatchWorkItem?
     @ObservationIgnored var lastRecentAt = Date.distantPast
     /// The last hit counts (by path) and the search they're for, so a reload of the same search
@@ -264,8 +266,24 @@ final class WindowState {
 
     /// The single selected file (nil if none or several are selected).
     var selectedItem: FileItem? {
+        _ = selectedItemChanges   // `itemsByID` isn't observed, so views watch this instead
         guard selection.count == 1, let id = selection.first else { return nil }
         return itemsByID[id]
+    }
+
+    /// Replaces the items after a reload. If the selected file's own details changed (its text
+    /// has been read, say), the preview and details are told; excerpts and hits don't count.
+    private func setItems(_ new: [Int64: FileItem]) {
+        func plain(_ item: FileItem?) -> FileItem? {
+            guard var item else { return nil }
+            item.snippet = nil
+            item.hits = nil
+            return item
+        }
+        let id = selection.count == 1 ? selection.first : nil
+        let changed = id.map { plain(itemsByID[$0]) != plain(new[$0]) } ?? false
+        itemsByID = new
+        if changed { selectedItemChanges += 1 }
     }
 
     /// Selected files in list order.
@@ -361,7 +379,7 @@ final class WindowState {
                     if !order.isEmpty { sorted.sort(using: order) }
                     for item in ebooks { byID[item.id] = item }
                 }
-                self.itemsByID = byID
+                self.setItems(byID)
                 // Reloads come every second while indexing; only redraw when something changed.
                 if self.displayed != sorted { self.replaceDisplayed(with: sorted) }
                 if self.searchProblem != problem { self.searchProblem = problem }
@@ -491,7 +509,7 @@ final class WindowState {
             DispatchQueue.main.async {
                 guard generation == self.listGeneration else { return }   // a newer reload started
                 self.crossOrigins = result.origins
-                self.itemsByID = byID
+                self.setItems(byID)
                 if self.displayed != sorted { self.replaceDisplayed(with: sorted) }
                 if self.searchProblem != problem { self.searchProblem = problem }
                 if self.searchWasCut != wasCut { self.searchWasCut = wasCut }

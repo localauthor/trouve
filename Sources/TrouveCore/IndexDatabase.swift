@@ -14,6 +14,7 @@ public struct FileRecord: Sendable {
     public var tags: [String]
     public var content: String    // the file's text ("" if we can't or don't read it)
     public var comment: String    // the file's Finder comment ("" if none)
+    public var unread: UnreadReason? = nil   // why `content` wasn't read, if it should have been
 
     public init(path: String, name: String, kind: String, size: Int64, modified: Double, added: Double,
                 pages: Int, labels: String?, tags: [String], content: String, comment: String = "") {
@@ -310,25 +311,34 @@ public final class IndexDatabase: @unchecked Sendable {
         if !columns.contains("comment") {
             try writer.execute("ALTER TABLE files ADD COLUMN comment TEXT NOT NULL DEFAULT ''")
         }
+        // An UnreadReason, or 0.
+        if !columns.contains("unread") {
+            try writer.execute("ALTER TABLE files ADD COLUMN unread INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     // MARK: - Writing (used by the indexer)
 
     /// Adds new files or replaces the stored version of files already in the index.
+    /// A file that couldn't be read (`unread`) keeps the text it had, and is stored with a date
+    /// a millisecond off, so it never looks up to date and is read when that becomes possible.
     public func save(_ records: [FileRecord]) throws {
         try writer.transaction {
             for record in records {
                 let tags = record.tags.joined(separator: "\n")
+                if let reason = record.unread, try keepText(of: record, reason) { continue }
+                let storedDate = record.unread == nil ? record.modified : record.modified - 0.001
+                let unread = record.unread?.rawValue ?? 0
                 let existingID = try writer.query("SELECT id FROM files WHERE path = ?", [record.path]) { $0.int(0) }.first
                 let id: Int64
                 if let existingID {
                     id = existingID
-                    try writer.execute("UPDATE files SET name = ?, kind = ?, size = ?, modified = ?, added = CASE WHEN added > 0 THEN added ELSE ? END, pages = ?, labels = ?, tags = ?, comment = ? WHERE id = ?",
-                                       [record.name, record.kind, record.size, record.modified, record.added, record.pages, record.labels, tags, record.comment, id])
+                    try writer.execute("UPDATE files SET name = ?, kind = ?, size = ?, modified = ?, added = CASE WHEN added > 0 THEN added ELSE ? END, pages = ?, labels = ?, tags = ?, comment = ?, unread = ? WHERE id = ?",
+                                       [record.name, record.kind, record.size, storedDate, record.added, record.pages, record.labels, tags, record.comment, unread, id])
                     try writer.execute("DELETE FROM fts WHERE rowid = ?", [id])
                 } else {
-                    try writer.execute("INSERT INTO files (path, name, kind, size, modified, added, pages, labels, tags, comment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                                       [record.path, record.name, record.kind, record.size, record.modified, record.added, record.pages, record.labels, tags, record.comment])
+                    try writer.execute("INSERT INTO files (path, name, kind, size, modified, added, pages, labels, tags, comment, unread) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                       [record.path, record.name, record.kind, record.size, storedDate, record.added, record.pages, record.labels, tags, record.comment, unread])
                     id = writer.lastInsertedID
                 }
                 // Text goes in "precomposed" form so é typed on the keyboard and é from a
@@ -346,6 +356,39 @@ public final class IndexDatabase: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// For a file already in the index that can't be read now: updates everything but its text,
+    /// pages and labels. False if it isn't in the index yet. Call inside a transaction.
+    private func keepText(of record: FileRecord, _ reason: UnreadReason) throws -> Bool {
+        guard let stored = try writer.query("SELECT id, modified, size FROM files WHERE path = ?", [record.path], makeValue: {
+            (id: $0.int(0), modified: $0.double(1), size: $0.int(2))
+        }).first else { return false }
+        // Read before and unchanged since (its download was removed to save space, and only its
+        // tags changed, say): its text is still right.
+        let current = stored.modified == record.modified && stored.size == record.size
+        try writer.execute("UPDATE files SET kind = ?, size = ?, modified = ?, tags = ?, unread = ? WHERE id = ?",
+                           [record.kind, record.size, current ? record.modified : record.modified - 0.001,
+                            record.tags.joined(separator: "\n"), current ? 0 : reason.rawValue, stored.id])
+        try writer.execute("UPDATE fts SET tags = ? WHERE rowid = ?", [Self.searchedTags(record.tags), stored.id])
+        try setComment(record.comment, of: stored.id)
+        return true
+    }
+
+    /// The files whose text couldn't be read last time (see `UnreadReason`).
+    public func unreadPaths() throws -> [String] {
+        try writer.query("SELECT path FROM files WHERE unread != 0") { $0.string(0) }
+    }
+
+    /// What the index has of a file's text, or nil if the file isn't in it.
+    public func textState(ofPath path: String) throws -> TextState? {
+        // A scanned PDF's text is only the form feeds between its pages.
+        try reader.query("""
+            SELECT f.unread, trim(fts.content, char(9, 10, 12, 13, 32)) != '', f.modified
+            FROM files f JOIN fts ON fts.rowid = f.id WHERE f.path = ?
+            """, [path]) {
+            TextState(unread: UnreadReason(rawValue: $0.int(0)), hasText: $0.int(1) != 0, modified: $0.double(2))
+        }.first
     }
 
     /// How a file is told from another when it's moved: name, size and modified time (to the second).
@@ -413,13 +456,17 @@ public final class IndexDatabase: @unchecked Sendable {
             for change in changes {
                 guard let id = try writer.query("SELECT id FROM files WHERE path = ?", [change.path],
                                                 makeValue: { $0.int(0) }).first else { continue }
-                try writer.execute("UPDATE files SET comment = ? WHERE id = ?", [change.comment, id])
-                // Before addCommentColumn has run, the comment is kept in `files` and copied over then.
-                if ftsHasComment {
-                    try writer.execute("UPDATE fts SET comment = ? WHERE rowid = ?",
-                                       [change.comment.precomposedStringWithCanonicalMapping, id])
-                }
+                try setComment(change.comment, of: id)
             }
+        }
+    }
+
+    private func setComment(_ comment: String, of id: Int64) throws {
+        try writer.execute("UPDATE files SET comment = ? WHERE id = ?", [comment, id])
+        // Before addCommentColumn has run, the comment is kept in `files` and copied over then.
+        if ftsHasComment {
+            try writer.execute("UPDATE fts SET comment = ? WHERE rowid = ?",
+                               [comment.precomposedStringWithCanonicalMapping, id])
         }
     }
 

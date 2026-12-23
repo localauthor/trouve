@@ -41,6 +41,73 @@ private func record(_ path: String, content: String = "", tags: [String] = [], m
         #expect(try index.db.stamp(for: "/docs/missing.txt") == nil)
     }
 
+    // MARK: Files that can't be read
+
+    private func unread(_ path: String, _ reason: UnreadReason, modified: Double = 1_000, tags: [String] = []) -> FileRecord {
+        var file = record(path, tags: tags, modified: modified)
+        file.unread = reason
+        return file
+    }
+
+    @Test func unreadFileIsListedAndNeverLooksUpToDate() throws {
+        let index = try TemporaryIndex()
+        try index.db.save([unread("/c/walden.pdf", .onlineOnly, tags: ["pond"])])
+        #expect(paths(try index.db.search(typed: "walden ", inside: nil)) == ["/c/walden.pdf"])
+        #expect(try index.db.stamp(for: "/c/walden.pdf")?.modified != 1_000)
+        #expect(try index.db.unreadPaths() == ["/c/walden.pdf"])
+        #expect(try index.db.textState(ofPath: "/c/walden.pdf")?.unread == .onlineOnly)
+
+        // Downloaded, and read.
+        try index.db.save([record("/c/walden.pdf", content: "simplify", tags: ["pond"])])
+        #expect(try index.db.unreadPaths().isEmpty)
+        #expect(try index.db.stamp(for: "/c/walden.pdf")?.modified == 1_000)
+        #expect(try index.db.textState(ofPath: "/c/walden.pdf") == TextState(unread: nil, hasText: true, modified: 1_000))
+    }
+
+    @Test func listedFirstThenFoundUnread() throws {
+        // The indexer lists a new file with its date a millisecond off before trying to read it.
+        let index = try TemporaryIndex()
+        try index.db.save([record("/c/a.pdf", modified: 1_000 - 0.001)])
+        try index.db.save([unread("/c/a.pdf", .failed)])
+        #expect(try index.db.textState(ofPath: "/c/a.pdf")?.unread == .failed)
+        #expect(try index.db.stamp(for: "/c/a.pdf")?.modified != 1_000)
+    }
+
+    @Test func unreadFileKeepsItsText() throws {
+        let index = try TemporaryIndex()
+        try index.db.save([record("/c/a.txt", content: "simplify", modified: 1_000)])
+
+        // Only its tags changed: the text is still right.
+        try index.db.save([unread("/c/a.txt", .onlineOnly, tags: ["pond"])])
+        #expect(paths(try index.db.search(typed: "simplify ", inside: nil)) == ["/c/a.txt"])
+        #expect(paths(try index.db.search(typed: "tag:pond ", inside: nil)) == ["/c/a.txt"])
+        #expect(try index.db.stamp(for: "/c/a.txt") == FileStamp(modified: 1_000, size: 1, tags: "pond"))
+        #expect(try index.db.unreadPaths().isEmpty)
+
+        // Changed on another computer: the old text stays, until the new one can be read.
+        try index.db.save([unread("/c/a.txt", .onlineOnly, modified: 2_000)])
+        #expect(paths(try index.db.search(typed: "simplify ", inside: nil)) == ["/c/a.txt"])
+        #expect(try index.db.unreadPaths() == ["/c/a.txt"])
+        #expect(try index.db.stamp(for: "/c/a.txt")?.modified != 2_000)
+    }
+
+    @Test func scannedPDFHasNoText() throws {
+        let index = try TemporaryIndex()
+        try index.db.save([record("/c/scan.pdf", content: "\u{C}\n \u{C}"), record("/c/book.pdf", content: "\u{C}one\u{C}")])
+        #expect(try index.db.textState(ofPath: "/c/scan.pdf")?.hasText == false)
+        #expect(try index.db.textState(ofPath: "/c/book.pdf")?.hasText == true)
+        #expect(try index.db.textState(ofPath: "/c/missing.pdf") == nil)
+    }
+
+    @Test func fileThatCannotBeOpened() throws {
+        let index = try TemporaryIndex()
+        let file = index.folder.appendingPathComponent("empty.txt")
+        #expect(FileContents.unreadReason(for: file) == .failed)   // it isn't there
+        try Data().write(to: file)
+        #expect(FileContents.unreadReason(for: file) == nil)       // empty, but it opens
+        #expect(FileContents.unreadReason(for: index.folder) == nil)
+    }
+
     @Test func finderCommentsAreSearchedAndKept() throws {
         let index = try TemporaryIndex()
         var withComment = record("/docs/a.txt", content: "body", tags: ["kept"])
