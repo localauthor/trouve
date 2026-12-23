@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Trouvé.app into the "build" folder.
+# Builds Trouvé.app (with trouve-search inside it) into the "build" folder.
 # Usage:  ./build.sh
 # The file and folder names inside are spelled "Trouve": accents in them are fragile.
 set -euo pipefail
@@ -29,9 +29,14 @@ else
     echo "warning: signing ad hoc, so macOS will ask for folder access again." >&2
     SIGN="-"
 fi
+# The command-line search for Emacs (emacs/consult-trouve.el) goes inside the app too, as in
+# the download. It's signed first: the app's signature covers what's inside it.
+mkdir -p "$APP/Contents/Helpers"
+cp ".build/release/trouve-search" "$APP/Contents/Helpers/trouve-search"
+codesign --force --sign "$SIGN" "$APP/Contents/Helpers/trouve-search" >/dev/null
 codesign --force --sign "$SIGN" "$APP" >/dev/null
 
-# The command-line search for Emacs (emacs/consult-trouve.el).
+# And a copy on its own, which consult-trouve.el uses before the one in the app.
 mkdir -p "$BIN_DIR"
 cp ".build/release/trouve-search" "$BIN_DIR/trouve-search"
 codesign --force --sign "$SIGN" "$BIN_DIR/trouve-search" >/dev/null

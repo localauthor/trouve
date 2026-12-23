@@ -53,24 +53,32 @@ xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 \
 # --- Build ---
 
 # Each processor separately, then joined: building both at once needs the full Xcode.
-BINARIES=()
+BINARIES=()   # the app
+HELPERS=()    # trouve-search, the command-line search for Emacs, which goes inside the app
 for ARCH in arm64 x86_64; do
     echo "Compiling for ${ARCH}…"
     # A build folder for each, because Swift can mix up the two (and build.sh's) in a shared one.
     BUILD=(swift build -c release --triple "$ARCH-apple-macosx14.0" --scratch-path ".build/download-$ARCH")
     "${BUILD[@]}" --product Trouve
-    BINARIES+=("$("${BUILD[@]}" --show-bin-path)/Trouve")
+    "${BUILD[@]}" --product trouve-search
+    BIN="$("${BUILD[@]}" --show-bin-path)"
+    BINARIES+=("$BIN/Trouve")
+    HELPERS+=("$BIN/trouve-search")
 done
 
 echo "Assembling ${APP}…"
 rm -rf "$OUT"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
+HELPER="$APP/Contents/Helpers/trouve-search"
 lipo -create "${BINARIES[@]}" -output "$APP/Contents/MacOS/Trouve"
+lipo -create "${HELPERS[@]}" -output "$HELPER"
 # Leave out the debug symbols: they name the folders on this Mac, and so your user name.
-strip -S "$APP/Contents/MacOS/Trouve"
-if grep -aqF "$HOME/" "$APP/Contents/MacOS/Trouve"; then
-    fail "the app still contains the path of your home folder."
-fi
+for BINARY in "$APP/Contents/MacOS/Trouve" "$HELPER"; do
+    strip -S "$BINARY"
+    if grep -aqF "$HOME/" "$BINARY"; then
+        fail "$(basename "$BINARY") still contains the path of your home folder."
+    fi
+done
 cp Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD)" "$APP/Contents/Info.plist"
@@ -82,8 +90,11 @@ cp LICENSE "$APP/Contents/Resources/LICENSE"
 # Notarizing needs the hardened runtime and a timestamp. The hardened runtime blocks
 # controlling other apps unless the entitlement allows it: Trouvé asks Finder to save comments.
 echo "Signing as ${IDENTITY}…"
+# What's inside first: the app's signature covers it. trouve-search needs no entitlement.
+codesign --force --options runtime --timestamp --sign "$IDENTITY" "$HELPER"
 codesign --force --options runtime --timestamp --entitlements Trouve.entitlements --sign "$IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
+"$HELPER" --help >/dev/null || fail "trouve-search doesn't run once signed."
 
 # --- Notarize ---
 
