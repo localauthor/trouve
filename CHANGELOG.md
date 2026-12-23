@@ -6,6 +6,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 ## 0.4
 
 - The Tags window (⌘T) lists ticked tags first.
+- Files dropped on the list from another disk are now copied, not moved, as in Finder. Hold ⌘ to move them.
 
 ## 0.3
 
