@@ -90,7 +90,69 @@ public enum NearSpots {
         return terms.filter { !nearTerms.contains(fold($0)) }
     }
 
+    /// Finds a NEAR group's spots one at a time, reading only the words around each place where
+    /// one of its phrases may be. `spots(near:terms:in:)` cuts the whole text into words first,
+    /// which takes too long for the many long files of a search's results.
+    public struct Finder {
+        private let group: QueryParser.NearGroup
+        private let text: NSString
+        /// The first word of one phrase: every spot has it somewhere. The longest, as it's likely the rarest.
+        private let key: String
+        /// A spot with `key` in it reaches at most this many words to either side.
+        private let reach: Int
+
+        public init(_ group: QueryParser.NearGroup, in text: NSString) {
+            self.group = group
+            self.text = text
+            key = group.phrases.compactMap(\.words.first).max { $0.count < $1.count } ?? ""
+            reach = group.distance + group.phrases.reduce(0) { $0 + $1.words.count }
+        }
+
+        /// The first spot that starts at or after `location`, or nil.
+        public func next(from location: Int) -> Spot? {
+            guard !key.isEmpty else { return nil }
+            var rest = NSRange(location: location, length: max(0, text.length - location))
+            while rest.length > 0 {
+                let hit = text.range(of: key, options: [.caseInsensitive, .diacriticInsensitive], range: rest)
+                guard hit.location != NSNotFound, hit.length > 0 else { return nil }
+                let start = edge(from: hit.location, step: -1, limit: location)
+                let end = edge(from: NSMaxRange(hit), step: 1, limit: text.length)
+                let words = NearSpots.tokens(in: text.substring(with: NSRange(location: start, length: end - start)))
+                if let spot = NearSpots.spots(of: group, in: words, limit: 1).first {
+                    return spot.map { NSRange(location: $0.location + start, length: $0.length) }
+                }
+                rest = NSRange(location: NSMaxRange(hit), length: text.length - NSMaxRange(hit))
+            }
+            return nil
+        }
+
+        /// Where the window around a hit ends: past the rest of the hit's own word and `reach` more
+        /// words, going from `location` by `step` (1 or -1) and stopping at `limit`.
+        private func edge(from location: Int, step: Int, limit: Int) -> Int {
+            var position = location
+            var inWord = true
+            var wordsLeft = reach + 1
+            while position != limit {
+                let isWord = NearSpots.isWordUnit(text.character(at: step > 0 ? position : position - 1))
+                if inWord && !isWord {
+                    wordsLeft -= 1
+                    if wordsLeft == 0 { break }
+                }
+                inWord = isWord
+                position += step
+            }
+            return position
+        }
+    }
+
     // MARK: - Words
+
+    private static let wordCharacters = CharacterSet.alphanumerics
+
+    static func isWordUnit(_ unit: UInt16) -> Bool {
+        if UTF16.isLeadSurrogate(unit) || UTF16.isTrailSurrogate(unit) { return true }
+        return Unicode.Scalar(unit).map(wordCharacters.contains) ?? false
+    }
 
     struct Token {
         let word: String     // folded
@@ -100,11 +162,6 @@ public enum NearSpots {
     /// The text cut into words of letters and digits, the way the index cuts it.
     static func tokens(in text: String) -> [Token] {
         let units = Array(text.utf16)
-        let letters = CharacterSet.alphanumerics
-        func isWordUnit(_ unit: UInt16) -> Bool {
-            if UTF16.isLeadSurrogate(unit) || UTF16.isTrailSurrogate(unit) { return true }
-            return Unicode.Scalar(unit).map(letters.contains) ?? false
-        }
         var result: [Token] = []
         var i = 0
         while i < units.count {

@@ -49,4 +49,43 @@ import Testing
         #expect(spots("kafka NEAR/1 kafka ", in: "kafka x kafka") == [["kafka", "kafka"]])
         #expect(spots("kafka NEAR/1 kafka ", in: "kafka").isEmpty)
     }
+
+    // MARK: - Finder
+
+    /// Every spot of the one NEAR group in `query`, found one at a time.
+    private func found(_ query: String, in text: String) throws -> [NearSpots.Spot] {
+        let finder = NearSpots.Finder(try #require(QueryParser.nearGroups(from: query).first), in: text as NSString)
+        var result: [NearSpots.Spot] = []
+        var location = 0
+        while let spot = finder.next(from: location) {
+            result.append(spot)
+            location = spot.map(NSMaxRange).max()!
+        }
+        return result
+    }
+
+    @Test func finderFindsTheSameSpots() throws {
+        let texts = [
+            "a short story. Later a short, sad little story.",
+            "In Košice, said Kafka. Kafka's cafe\u{301} in Kos\u{030C}ice; far one two three four five Kafka",
+            "Kafka wrote a short story\u{C}Short stories, a short story by Kafka: translating Kafka",
+            "kafka x kafka kafka kafkaesque kafka",
+        ]
+        let queries = ["short NEAR/1 story ", "short NEAR/3 story ", "kafka NEAR/2 kosice ", "kafka NEAR kosice ",
+                       #""short story" NEAR/2 kafka "#, "transl* NEAR/1 kafka ", "kafka NEAR/1 kafka ",
+                       "short NEAR/4 story NEAR/4 kafka "]
+        for text in texts {
+            for query in queries {
+                let all = NearSpots.spots(near: QueryParser.nearGroups(from: query), terms: [], in: text)
+                #expect(try found(query, in: text) == all, "\(query) in \(text)")
+            }
+        }
+    }
+
+    @Test func finderSkipsPlacesWhereWordsAreFarApart() throws {
+        let filler = String(repeating: "one two three ", count: 200)
+        let text = "Kafka " + filler + "Prague " + filler + "in Prague, Kafka " + filler + "Kafka"
+        let spots = try found("kafka NEAR/3 prague ", in: text)
+        #expect(spots.map { $0.map((text as NSString).substring(with:)) } == [["Prague", "Kafka"]])
+    }
 }
