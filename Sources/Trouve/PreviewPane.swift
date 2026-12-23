@@ -101,6 +101,8 @@ private struct FileInfo: View {
     @State private var pageCount: Int?
     /// Where you were when Trouvé last showed this PDF (see PageTracker).
     @State private var lastPage: LastPage?
+    /// Why its text can't be searched, if it can't.
+    @State private var textNote: TextNote?
 
     var body: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
@@ -108,6 +110,7 @@ private struct FileInfo: View {
             row("Kind", item.kind)
             row("Size", ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
             if let pageCount { row("Pages", pageCount.formatted()) }
+            if let textNote { row("Text", textNote.text).help(textNote.help) }
             if let lastPage { row("Last page", lastPage.text(total: true)) }
             row("Modified", item.modified.formatted(date: .abbreviated, time: .shortened))
             GridRow {
@@ -140,6 +143,8 @@ private struct FileInfo: View {
             }.value
             if !Task.isCancelled { pageCount = count }
         }
+        // The item changes when the index has read the file, so the note is then made again.
+        .task(id: item) { await updateTextNote() }
         .task(id: [item.path, String(state.session.readingRevision)]) {
             let found = await state.session.lastPage(of: item.path)
             if !Task.isCancelled { lastPage = found }
@@ -148,6 +153,21 @@ private struct FileInfo: View {
         .textSelection(.enabled)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The preview downloads an online-only file. Once that's done, the indexer is told, in
+    /// case macOS doesn't report it as a change.
+    private func updateTextNote() async {
+        let url = item.url, db = state.session.db
+        let note = await Task.detached(priority: .utility) { TextNote.note(for: url, in: db) }.value
+        guard !Task.isCancelled else { return }
+        textNote = note
+        guard note?.waitsForDownload == true else { return }
+        while await Task.detached(priority: .utility, operation: { FileContents.isOnlineOnly(url) }).value {
+            try? await Task.sleep(for: .seconds(2))
+            if Task.isCancelled { return }
+        }
+        if !Task.isCancelled { state.session.indexer.update(paths: [url.path: false]) }
     }
 
     /// The file's folder as "Documents › Work › Reports": counted from the home

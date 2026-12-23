@@ -227,7 +227,8 @@ A few notes:
 ### How search works
 - Every word you type must appear somewhere in the file's name, path, Finder tags, Finder comment or text.
 - The word you're still typing matches the start of words: `transl` finds *translation* and *translator*. After you type a space, that word must match exactly. A `*` at the end does the same on purpose: `transl*`.
-- Accents are ignored: `kosice` finds *Košice*, `resume` finds *résumé*.
+- Accents on Latin letters are ignored: `kosice` finds *Košice*, `resume` finds *résumé*. In Greek and Cyrillic, type the accents.
+- In languages written without spaces (Chinese, Japanese, Thai…), a word in the middle of a sentence usually isn't found.
 - There's no stemming: `run ` (with a space after it) doesn't find *running*. Use `run*` to find both.
 
 You can also combine words. **Operators are typed in CAPITALS**, so a lowercase *or* or *not* is just a word.
@@ -264,8 +265,10 @@ You can also combine words. **Operators are typed in CAPITALS**, so a lowercase 
 ### What gets indexed
 - **Text is read from:** PDF, EPUB (with title and author), plain text and Markdown (and other text formats), RTF, Word (.doc/.docx), OpenDocument text and HTML. All other files can still be found by name, folder path and tags.
 - **Skipped:** hidden files, system files, applications, and `node_modules` and `__pycache__` folders are skipped. So is anything inside an excluded folder.
-- **Files over 100 MB:** listed by name, but their text isn't read.
-- **Long documents:** only the first 2 million characters of each file are indexed.
+- **Files over 100 MB:** listed by name, but their text isn't read. PDFs and EPUBs are always read, however big.
+- **Long documents:** only the first 50 million characters of each file are indexed (about 25,000 book pages).
+- **Files that are only online** (iCloud, Dropbox and the like): Trouvé doesn't download them to index them. They're found by name, folder path, tags and comment, and their text is read once they're downloaded, for example when you preview or open one. If the download is removed later, the text stays searchable.
+- **PDFs without text** (scans) or with a password: listed, but their text can't be searched. The file's details say so. Text recognition (OCR) in another app makes a scan searchable.
 - **Keeping up to date:** the index updates by itself when files change, and only changed files are read again. When the app starts, it catches up on anything that changed while it was closed.
 
 The index is stored in `~/Library/Application Support/Trouve/`.
@@ -373,6 +376,7 @@ with their last page; picking a PDF opens it, at that page in PDF Expert or Prev
 | `SettingsView.swift` | Settings window: Shortcuts and Excluded Folders tabs |
 | `WatchedFolder.swift` | Remembering watched folders (security-scoped bookmarks) |
 | `Indexer.swift` | Background indexing: finds new/changed/deleted files |
+| `FileText.swift`, `TextNote.swift` | Files whose text can't be read or searched (online-only, scanned…), and the line in the details that says so |
 | `TextExtractor.swift` | Pulls text out of PDF, EPUB, Word, RTF, HTML, text files |
 | `FolderWatcher.swift` | Listens for file changes (FSEvents) |
 | `QueryParser.swift` | Turns what you type (OR, NOT, NEAR, "phrases", tag:…) into a database search |

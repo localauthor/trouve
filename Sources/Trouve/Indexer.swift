@@ -143,8 +143,21 @@ final class Indexer: @unchecked Sendable {
     /// unless a catch-up needs one.
     func catchUpWithoutScanning() {
         enqueue {
-            if self.catchUpOnIndexChanges() { self.scan(self.roots, everything: true) }
+            if self.catchUpOnIndexChanges() {
+                self.scan(self.roots, everything: true)
+            } else {
+                self.retryUnread()
+            }
         }
+    }
+
+    /// Looks again at the files that were online-only or couldn't be opened. (A walk through
+    /// every folder does this too: they never look up to date.)
+    private func retryUnread() {
+        let paths = ((try? db.unreadPaths()) ?? []).filter {
+            FileManager.default.fileExists(atPath: $0) && !FileContents.isOnlineOnly(URL(fileURLWithPath: $0))
+        }
+        if !paths.isEmpty { handle(Dictionary(paths.map { ($0, false) }, uniquingKeysWith: { first, _ in first })) }
     }
 
     /// One-time changes to an index made by an older Trouvé. Returns whether files were marked
@@ -312,6 +325,7 @@ final class Indexer: @unchecked Sendable {
             if stopping { return }
             autoreleasepool {
                 let url = URL(fileURLWithPath: path)
+                if FileContents.isOnlineOnly(url) { return }   // another time: this would download it
                 let values = try? url.resourceValues(forKeys: Self.resourceKeySet)
                 updates.append((id, Self.addedDate(values), Self.pageInfo(url).pages))
             }
@@ -329,6 +343,7 @@ final class Indexer: @unchecked Sendable {
         for (id, path) in missing {
             if stopping { return }
             let url = URL(fileURLWithPath: path)
+            if FileContents.isOnlineOnly(url) { continue }   // another time: this would download it
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
                 .contentModificationDate?.timeIntervalSince1970 ?? 0
             var labels = ""
@@ -642,14 +657,19 @@ final class Indexer: @unchecked Sendable {
         var complete = true
         var pages = 0
         var labels = ""
-        guarded(url, modified: modified) {
-            if readable && (alwaysRead || size <= Self.maxContentBytes) {
+        // Only a file with text to read can be "unread": a picture is listed by name anyway.
+        let hasContent = readable && (alwaysRead || size <= Self.maxContentBytes) && TextExtractor.reads(ext)
+        var unread = hasContent && FileContents.isOnlineOnly(url) ? UnreadReason.onlineOnly : nil
+        if hasContent && unread == nil {
+            guarded(url, modified: modified) {
+                unread = FileContents.unreadReason(for: url)
+                guard unread == nil else { return }
                 (content, complete) = TextExtractor.text(for: url, deadline: deadline, shouldStop: shouldStop)
+                if !shouldStop() { (pages, labels) = Self.pageInfo(url) }   // called off: dropped anyway
             }
-            if !shouldStop() { (pages, labels) = Self.pageInfo(url) }   // called off: dropped anyway
         }
         if !complete { modified -= 0.001 }   // never matches the file's stamp: see `index`
-        let record = FileRecord(path: url.path,
+        var record = FileRecord(path: url.path,
                                 name: url.lastPathComponent,
                                 kind: values.localizedTypeDescription ?? "Document",
                                 size: size,
@@ -660,6 +680,7 @@ final class Indexer: @unchecked Sendable {
                                 tags: values.tagNames ?? [],
                                 content: content,
                                 comment: FinderComment.read(url))
+        record.unread = unread   // it keeps the text it had: see IndexDatabase.save
         return (record, complete)
     }
 
