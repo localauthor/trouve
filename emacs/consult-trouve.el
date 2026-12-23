@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Grant Rosson
 ;; SPDX-License-Identifier: GPL-3.0-only
 ;; Package-Requires: ((emacs "28.1") (consult "2.0"))
-;; Version: 0.4
+;; Version: 0.5
 
 ;;; Commentary:
 
@@ -49,10 +49,11 @@
 ;; put them in Trouvé, with the last page Trouvé showed.  Picking a PDF
 ;; opens it there.
 ;;
-;; Needs the `trouve-search' program, which build.sh puts in ~/.local/bin.
+;; Needs the `trouve-search' program, which comes inside Trouvé.app (build.sh
+;; also puts a copy in ~/.local/bin).  See `consult-trouve-program'.
 ;;
 ;;   (use-package consult-trouve
-;;     :load-path "~/Repos/trouve/emacs"
+;;     :load-path "~/path/to/this-file's-folder"
 ;;     :commands (consult-trouve consult-trouve-shelf))
 
 ;;; Code:
@@ -71,8 +72,16 @@
 
 (defcustom consult-trouve-program
   (or (executable-find "trouve-search")
-      (expand-file-name "~/.local/bin/trouve-search"))
-  "Path of the trouve-search program."
+      (seq-find #'file-executable-p
+                (mapcar #'expand-file-name
+                        '("~/.local/bin/trouve-search"
+                          "/Applications/Trouvé.app/Contents/Helpers/trouve-search"
+                          "~/Applications/Trouvé.app/Contents/Helpers/trouve-search")))
+      "/Applications/Trouvé.app/Contents/Helpers/trouve-search")
+  "Path of the trouve-search program.
+By default the one on your PATH or in ~/.local/bin (where build.sh puts
+it), else the one inside Trouvé.app in /Applications or ~/Applications.
+Set this if you keep the app somewhere else."
   :type 'file)
 
 (defcustom consult-trouve-limit 100

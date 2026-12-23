@@ -35,7 +35,8 @@ Inside the project and on disk the name is spelled `Trouve`, without the accent,
 
 Get the latest version from the [Releases page](https://github.com/localauthor/trouve/releases).
 Unzip it and drag Trouvé to your Applications folder. Needs macOS 14 or later. This is an early
-release, so use it at your own risk and keep backups.
+release, so use it at your own risk and keep backups. To search from Emacs too, see
+[Searching from Emacs](#searching-from-emacs).
 
 ## About this project
 
@@ -51,7 +52,7 @@ anything you care about.
 
 ## Building the app
 
-Build it yourself if you want to change it or use the Emacs search, which isn't in the download.
+You only need this if you want to change the app; otherwise use the [download](#download).
 
 You need macOS 14 (Sonoma) or later and Apple's **Command Line Tools**. Full Xcode isn't needed.
 If you're not sure you have them, open **Terminal** and run:
@@ -278,7 +279,9 @@ The first time you watch a folder inside Documents, Desktop or Downloads, macOS 
 
 ## Searching from Emacs
 
-`build.sh` also installs `trouve-search` in `~/.local/bin`. It searches the index
+The app comes with a command-line search, `trouve-search`, at
+`Trouvé.app/Contents/Helpers/trouve-search` (`build.sh` also puts a copy in `~/.local/bin`).
+It searches the index
 read-only (safe while Trouvé is indexing), with the same syntax as the search box:
 
     trouve-search "short story" -draft           # one line per file: path, kind, pages, excerpts
@@ -300,13 +303,24 @@ That includes `type:pdf`, `-type:epub`, `after:30d` and `before:2023` (see **How
 Each excerpt has its page number for PDFs: Trouvé separates PDF pages with a form feed in
 the index (PDFs indexed before that are read again once, in the background).
 
-`emacs/consult-trouve.el` puts it in the minibuffer with consult:
+[`emacs/consult-trouve.el`](emacs/consult-trouve.el) puts it in the minibuffer. You don't need
+to build anything:
+
+1. Put Trouvé in your Applications folder, open it and add the folders you want to search.
+2. Install the [consult](https://github.com/minad/consult) package in Emacs (28.1 or later).
+3. Save `consult-trouve.el` in a folder of its own. The copy that matches your download is in
+   the release's **Source code** archive, in `emacs/`.
+4. Add this to your Emacs configuration, with that folder:
 
 ```elisp
 (use-package consult-trouve
-  :load-path "~/Repos/trouve/emacs"
-  :commands consult-trouve)
+  :load-path "~/.emacs.d/consult-trouve"
+  :commands (consult-trouve consult-trouve-shelf))
 ```
+
+It finds `trouve-search` by itself: on your PATH or in `~/.local/bin`, else inside Trouvé in
+`/Applications` or `~/Applications`. If the app is somewhere else, set `consult-trouve-program`.
+If you built from source, you can point `:load-path` at the repository's `emacs` folder.
 
 `M-x consult-trouve` shows results as you type, grouped by file, with up to 5 matching lines
 each. It searches the main database, or those in `consult-trouve-databases` (a list of names,
