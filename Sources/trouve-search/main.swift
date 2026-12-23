@@ -20,10 +20,12 @@ import TrouveCore
 //   trouve-search --file PATH [--db NAME]... [--all] [--] QUERY...
 //       Only the file at PATH, with every passage that matches (no --lines needed). Each excerpt
 //       has three more parts: about where its match starts, in characters from the start of
-//       the text, the match itself, and the 60 characters after it (to find it in the file).
+//       the text (of the page, for a PDF), the match itself, and the 60 characters after it
+//       (to find it in the file).
 //   trouve-search --render PAGE PDF OUT [--] QUERY...
-//       Draws page PAGE of PDF into the PNG file OUT, with the search terms highlighted. Prints
-//       how far down the page the first highlight is, from 0 (top) to 1.
+//       Draws page PAGE of PDF into the PNG file OUT, with the search terms highlighted.
+//       Prints a line for each match: "offset TAB down", where it starts in characters from the
+//       start of the page's text, and how far down the page it is, from 0 (top) to 1.
 //   trouve-search --list-dbs
 //       The databases' names, one per line, the main one first.
 //   trouve-search --list-shelves
@@ -270,12 +272,12 @@ if let render {
           let page = document.page(at: render.page - 1) else { fail("Could not open page \(render.page) of \(render.pdf)") }
     let text = (page.string ?? "") as NSString
     let box = page.bounds(for: .cropBox)
-    var firstHighlight: Double?
     for term in terms {
         var location = 0
         while location < text.length {
             let found = find(term, in: text, range: NSRange(location: location, length: text.length - location))
             guard found.location != NSNotFound, found.length > 0 else { break }
+            var highest: Double?
             // Highlights are added to the copy in memory only; the PDF is never saved.
             for line in page.selection(for: found)?.selectionsByLine() ?? [] {
                 let bounds = line.bounds(for: page)
@@ -288,8 +290,9 @@ if let render {
                 case 270: down = (box.maxX - bounds.midX) / box.width
                 default: down = (box.maxY - bounds.midY) / box.height
                 }
-                firstHighlight = min(Double(down), firstHighlight ?? Double(down))
+                highest = min(Double(down), highest ?? Double(down))
             }
+            if let highest { print("\(text.substring(to: found.location).unicodeScalars.count)\t\(highest)") }
             location = NSMaxRange(found)
         }
     }
@@ -302,7 +305,6 @@ if let render {
     } catch {
         fail(error.localizedDescription)
     }
-    print(firstHighlight ?? 0)
     exit(0)
 }
 
@@ -438,8 +440,11 @@ func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, plac
         guard best.location != NSNotFound else { break }
         for index in counted..<best.location {
             let unit = content.character(at: index)
-            if unit == formFeed { page += 1 }
             if !UTF16.isTrailSurrogate(unit) { offset += 1 }
+            if unit == formFeed {
+                page += 1
+                if isPDF { offset = 0 }   // counted from the start of the page
+            }
         }
         counted = best.location
         // About 60 characters before the match and 140 after, cut at whole words.

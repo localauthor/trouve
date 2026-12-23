@@ -29,8 +29,9 @@
 ;;
 ;; Every match in one file (a trial): press `consult-trouve-all-key' (C-l)
 ;; on a result to list every passage in that file, with a preview as you
-;; move: the page itself for PDFs, the file for text files.  C-l again goes
-;; back to the search.
+;; move: the page itself for PDFs, the file for text files.  C-M-v and
+;; C-M-S-v scroll the preview, S-down and S-up scroll it a little, and so
+;; does the trackpad.  C-l again goes back to the search.
 ;;
 ;; Picking a line:
 ;;  - in a PDF: opens it in PDF Expert (`consult-trouve-pdf-app') at that
@@ -500,16 +501,47 @@ between them (a phrase in the search comes without its punctuation)."
                   (consult-trouve--database-args consult-trouve--databases)
                   (list "--" query)))))
 
-(defun consult-trouve--preview-buffer ()
-  "An emptied buffer to show a preview in."
-  (let ((buf (get-buffer-create " *consult-trouve-preview*")))
-    (with-current-buffer buf
-      (erase-buffer)
-      (setq cursor-type nil))
-    buf))
+(defconst consult-trouve--page-buffer " *consult-trouve-preview*"
+  "Name of the buffer that shows a PDF page.")
 
-(defun consult-trouve--show-page (path page query dir)
-  "Show PAGE of the PDF at PATH with QUERY's matches, keeping the image in DIR."
+(defvar-local consult-trouve--page-image nil
+  "The page shown in this buffer: (IMAGE WIDTH HEIGHT), in pixels.")
+
+(defvar-local consult-trouve--page-top 0
+  "How many pixels of the page are above the window.")
+
+(defvar consult-trouve--page-map
+  (let ((map (make-sparse-keymap)))
+    ;; mouse-4 and mouse-5 are the wheel on some systems.
+    (dolist (event '([wheel-up] [wheel-down] [mouse-4] [mouse-5]))
+      (define-key map event #'consult-trouve--wheel))
+    map)
+  "Keymap on the page's image, so the wheel or trackpad scrolls it.")
+
+(defun consult-trouve--draw-page (top)
+  "Show the page of the current buffer from TOP pixels down, or as near as fits."
+  (pcase-let* ((`(,image ,width ,height) consult-trouve--page-image)
+               (window (get-buffer-window))
+               (room (if window (window-body-height window t) height)))
+    (setq consult-trouve--page-top (max 0 (min (round top) (- height room))))
+    (erase-buffer)
+    (insert-image image nil nil
+                  (list 0 consult-trouve--page-top width (min room height)))
+    (put-text-property (point-min) (point-max) 'keymap consult-trouve--page-map)
+    (goto-char (point-min))))
+
+(defun consult-trouve--match-top (positions offset)
+  "How far down the page, from 0 to 1, the match nearest to OFFSET is.
+POSITIONS has the page's matches, each (OFFSET . DOWN)."
+  (let ((best (cons 0 0)))
+    (dolist (position positions (cdr best))
+      (when (or (eq position (car positions))
+                (< (abs (- (car position) offset)) (abs (- (car best) offset))))
+        (setq best position)))))
+
+(defun consult-trouve--show-page (path page offset query dir)
+  "Show PAGE of the PDF at PATH, with the match at OFFSET in its text in view.
+QUERY's matches are highlighted.  The images are kept in DIR."
   (let* ((png (expand-file-name (format "%d.png" page) dir))
          (at (concat png ".at")))
     (unless (file-exists-p png)
@@ -517,20 +549,50 @@ between them (a phrase in the search comes without its punctuation)."
         (call-process consult-trouve-program nil '(t nil) nil
                       "--render" (number-to-string page) path png "--" query)))
     (when (file-exists-p png)
-      (let ((buf (consult-trouve--preview-buffer)))
-        (switch-to-buffer buf 'norecord)
-        ;; As wide as the window; show the part of the page around the match.
-        (let* ((image (create-image png 'png nil :width (window-body-width nil t)))
-               (size (image-size image t))
-               (height (window-body-height nil t))
-               (down (with-temp-buffer (insert-file-contents at)
-                                       (string-to-number (buffer-string)))))
-          (if (<= (cdr size) height)
-              (insert-image image)
-            (let ((top (max 0 (min (- (cdr size) height)
-                                   (round (- (* down (cdr size)) (/ height 2)))))))
-              (insert-image image nil nil (list 0 top (car size) height))))
-          (goto-char (point-min)))))))
+      (switch-to-buffer (get-buffer-create consult-trouve--page-buffer) 'norecord)
+      (setq cursor-type nil)
+      (let* ((image (create-image png 'png nil :width (window-body-width nil t)))
+             (size (image-size image t))
+             (positions (with-temp-buffer
+                          (insert-file-contents at)
+                          (mapcar (lambda (line)
+                                    (pcase-let ((`(,offset ,down) (split-string line "\t")))
+                                      (cons (string-to-number offset) (string-to-number down))))
+                                  (split-string (buffer-string) "\n" t)))))
+        (setq consult-trouve--page-image (list image (car size) (cdr size)))
+        (consult-trouve--draw-page (- (* (consult-trouve--match-top positions offset) (cdr size))
+                                      (/ (window-body-height nil t) 2)))))))
+
+(defun consult-trouve--scroll (screens)
+  "Scroll the preview down by SCREENS windowfuls (up when negative)."
+  (when-let* ((window (minibuffer-selected-window)))
+    (with-current-buffer (window-buffer window)
+      (if consult-trouve--page-image
+          (consult-trouve--draw-page (+ consult-trouve--page-top
+                                        (* screens (window-body-height window t))))
+        (with-selected-window window
+          (ignore-errors (scroll-up (round (* screens (window-body-height))))))))))
+
+(defun consult-trouve--wheel (event)
+  "Scroll the page by the wheel or trackpad EVENT."
+  (interactive "e")
+  (when-let* ((buffer (get-buffer consult-trouve--page-buffer)))
+    (with-current-buffer buffer
+      (let ((pixels (cdr-safe (nth 4 event)))   ; from a trackpad; up is positive
+            (up (memq (event-basic-type event) '(wheel-up mouse-4))))
+        (consult-trouve--draw-page
+         (- consult-trouve--page-top
+            (if (and (numberp pixels) (/= pixels 0))
+                pixels
+              (* (if up 3 -3) (frame-char-height)))))))))
+
+(defun consult-trouve--add-scroll-keys (map)
+  "Add the keys that scroll the preview to MAP, and return it."
+  (pcase-dolist (`(,key . ,screens) '(("C-M-v" . 0.8) ("C-M-S-v" . -0.8)
+                                      ("S-<down>" . 0.2) ("S-<up>" . -0.2)))
+    (define-key map (kbd key)
+                (lambda () (interactive) (consult-trouve--scroll screens))))
+  map)
 
 (defun consult-trouve--find-near (offset match after)
   "Bounds of the MATCH nearest to OFFSET in this buffer, as (START . END).
@@ -590,7 +652,10 @@ is preferred, because OFFSET can be off and MATCH can be common."
           (delete-overlay overlay)
           (cond
            ((and (equal ext "pdf") (> (or page 0) 0) (display-images-p))
-            (consult-trouve--show-page path page query dir))
+            (consult-trouve--show-page
+             path page
+             (string-to-number (or (car (get-text-property 0 'consult-trouve--place cand)) "0"))
+             query dir))
            ((member ext consult-trouve-emacs-extensions)
             (consult-trouve--show-text cand open overlay)))))
        ((eq action 'exit)
@@ -613,7 +678,8 @@ Returns the candidate, or `back' to return to the search."
                        :lookup #'consult--lookup-member
                        :state (consult-trouve--preview query)
                        :preview-key '(:debounce 0.15 any)
-                       :keymap (consult-trouve--key (lambda () 'back))
+                       :keymap (consult-trouve--add-scroll-keys
+                                (consult-trouve--key (lambda () 'back)))
                        :require-match t
                        :category 'consult-trouve
                        :sort nil)))))
