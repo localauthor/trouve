@@ -4,16 +4,17 @@ import Observation
 import SwiftUI
 import TrouveCore
 
-/// Quick search: a hotkey (⌥Space by default) that opens a small floating search panel over
-/// whatever app you're in. It searches the database you used last, shows the top results with
-/// an excerpt, and ↩ opens the file in Trouvé's main window with the search and the first
-/// match showing. The panel is made when first needed and holds no results while hidden.
+/// Quick search: a small floating search panel over whatever app you're in, opened by a hotkey
+/// (off until one is picked in Settings) or Go ▸ Quick Search. It searches the database you used
+/// last, shows the top results with an excerpt, and ↩ opens the file in Trouvé's main window with
+/// the search and the first match showing. The panel is made when first needed and holds no
+/// results while hidden.
 
 // MARK: - The hotkey
 
 /// Which key opens the panel (Settings ▸ General).
 enum QuickSearchKey: String, CaseIterable, Identifiable {
-    case optionSpace, controlSpace, commandOptionSpace, off
+    case off, optionSpace, controlSpace, commandOptionSpace
     var id: String { rawValue }
 
     var title: String {
@@ -35,8 +36,20 @@ enum QuickSearchKey: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The key chosen in Settings. The first time there's none: it's off, so a new install claims
+    /// no system-wide key, but someone who had Trouvé 0.2 or earlier keeps ⌥Space, its default
+    /// then. The answer is saved, as a new install soon looks like an old one. (First called
+    /// before any window opens, so before the keys that mark an old install are written.)
     static func saved() -> QuickSearchKey {
-        UserDefaults.standard.string(forKey: DefaultsKey.quickSearchKey).flatMap(QuickSearchKey.init) ?? .optionSpace
+        let defaults = UserDefaults.standard
+        if let chosen = defaults.string(forKey: DefaultsKey.quickSearchKey).flatMap(QuickSearchKey.init) {
+            return chosen
+        }
+        let ranBefore = defaults.object(forKey: DefaultsKey.openDatabases) != nil
+            || defaults.object(forKey: DefaultsKey.currentDatabase) != nil
+        let key: QuickSearchKey = ranBefore ? .optionSpace : .off
+        defaults.set(key.rawValue, forKey: DefaultsKey.quickSearchKey)
+        return key
     }
 }
 
