@@ -377,3 +377,21 @@ public final class ReadingStore: @unchecked Sendable {
         }
     }
 }
+
+public enum ShelfOrder {
+    /// `new`, a shelf's order made from the rows shown, with the entries of `old` that weren't
+    /// shown because they're hidden put back, each after the same neighbour as before.
+    public static func keeping(_ isHidden: (String) -> Bool, of old: [String], in new: [String]) -> [String] {
+        var order = new
+        var after = 0   // where the next hidden entry goes
+        for key in old {
+            if let index = order.firstIndex(of: key) {
+                after = index + 1
+            } else if isHidden(key) {
+                order.insert(key, at: after)
+                after += 1
+            }
+        }
+        return order
+    }
+}

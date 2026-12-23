@@ -9,6 +9,8 @@ struct DatabaseSettings: Codable, Equatable {
     var displayName: String?
     var watchedFolders: [WatchedFolder] = []
     var excludedFolders: [String] = []
+    /// Whether this database shows BookOrbit and its ebooks (Settings ▸ BookOrbit).
+    var showBookOrbit = true
     var smartFolders: [SmartFolder] = []
     /// The order of the Smart Folders rows, as `SmartEntry.key`s.
     var smartFolderOrder: [String] = []
@@ -40,6 +42,7 @@ struct DatabaseSettings: Codable, Equatable {
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName)
         watchedFolders = try c.decodeIfPresent([WatchedFolder].self, forKey: .watchedFolders) ?? d.watchedFolders
         excludedFolders = try c.decodeIfPresent([String].self, forKey: .excludedFolders) ?? d.excludedFolders
+        showBookOrbit = try c.decodeIfPresent(Bool.self, forKey: .showBookOrbit) ?? d.showBookOrbit
         smartFolders = try c.decodeIfPresent([SmartFolder].self, forKey: .smartFolders) ?? d.smartFolders
         smartFolderOrder = try c.decodeIfPresent([String].self, forKey: .smartFolderOrder) ?? d.smartFolderOrder
         savedSearches = try c.decodeIfPresent([SavedSearch].self, forKey: .savedSearches) ?? d.savedSearches

@@ -39,7 +39,7 @@ extension DatabaseSession {
     func isShown(_ section: SidebarSection) -> Bool {
         switch section {
         case .reading, .smartFolders, .folders: return true
-        case .bookOrbit: return BookOrbit.shared.isSetUp   // set up in Settings ▸ BookOrbit
+        case .bookOrbit: return showsBookOrbit && BookOrbit.shared.isSetUp   // both in Settings ▸ BookOrbit
         case .tags: return !sidebarTags.isEmpty
         case .savedSearches: return !savedSearches.isEmpty
         }
@@ -49,7 +49,7 @@ extension DatabaseSession {
     func sidebarItems(in section: SidebarSection) -> [SidebarItem] {
         switch section {
         case .reading: return ShelfSettings.shared.usable.map { .tag($0.tag) }
-        case .bookOrbit: return BookOrbit.shared.visibleLists.map { .bookOrbit($0.id) }
+        case .bookOrbit: return !showsBookOrbit ? [] : BookOrbit.shared.visibleLists.map { .bookOrbit($0.id) }
         case .smartFolders: return smartSidebarItems
         case .tags: return tagSidebarItems
         case .folders: return folderRows.map { .folder($0.path) }

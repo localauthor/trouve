@@ -340,7 +340,7 @@ final class QuickSearchModel {
         let terms = QueryParser.highlightTerms(from: text)
         let near = QueryParser.nearGroups(from: text)
         // BookOrbit ebooks matching by title or author (up to two rows, so files still lead).
-        let ebooks = EbookShelves.shared.items(matching: text)
+        let ebooks = session?.showsBookOrbit == true ? EbookShelves.shared.items(matching: text) : []
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [FileItem] = []
             var problem: String?

@@ -179,9 +179,13 @@ if let shelfName {
     }
     guard !allDatabases, databaseNames.count <= 1 else { fail("--shelf lists one database at a time", code: 2) }
     let indexURL: URL
+    let showsEbooks: Bool
     do {
-        indexURL = try databaseNames.first.map { try library.find(named: $0).indexURL }
+        let named = try databaseNames.first.map { try library.find(named: $0) }
+        indexURL = named?.indexURL
             ?? URL(fileURLWithPath: indexOverride ?? DatabaseLocation.indexForSearch(supportFolder: supportFolder).path)
+        // A database with BookOrbit turned off lists no ebooks.
+        showsEbooks = (named ?? (indexOverride == nil ? library.main : nil))?.showsBookOrbit ?? true
     } catch {
         fail(error.localizedDescription, code: 2)
     }
@@ -189,7 +193,7 @@ if let shelfName {
     let entries: [ShelfEntry]
     do {
         let store = try ReadingStore(readOnlyAt: indexURL)
-        entries = try store.entries(on: shelf, inside: folders.isEmpty ? nil : folders, ebooks: EbookShelfFile.load(from: supportFolder.appendingPathComponent("bookorbit-shelf.json")).books)
+        entries = try store.entries(on: shelf, inside: folders.isEmpty ? nil : folders, ebooks: showsEbooks ? ebookShelfFile.books : [])
     } catch {
         fail(error.localizedDescription)
     }
@@ -368,11 +372,14 @@ if query == nil && filters.isEmpty { exit(0) }   // nothing to search for yet
 /// hasn't moved it yet), or the databases asked for.
 var sources: [CrossSearch.Source] = []
 let labelled = allDatabases || databaseNames.count > 1
+/// The databases searched, to know whether ebooks belong in the results (none for --index).
+var searched: [DatabaseLocation] = []
 if allDatabases || !databaseNames.isEmpty {
     var locations: [DatabaseLocation] = []
     do {
         let wanted = allDatabases ? library.all() : try databaseNames.map { try library.find(named: $0) }
         for location in wanted where !locations.contains(location) { locations.append(location) }
+        searched = locations
     } catch {
         fail(error.localizedDescription, code: 2)
     }
@@ -389,6 +396,7 @@ if allDatabases || !databaseNames.isEmpty {
         }
     }
 } else {
+    if indexOverride == nil { searched = [library.main] }
     let indexPath = indexOverride ?? DatabaseLocation.indexForSearch(supportFolder: supportFolder).path
     guard FileManager.default.fileExists(atPath: indexPath) else { fail("No Trouvé index at \(indexPath)") }
     do {
@@ -542,7 +550,9 @@ for merged in results {
 }
 
 // BookOrbit ebooks matching by title or author, after the files (they're in no folder).
-if folders.isEmpty, onlyFile == nil, let ebookQuery = EbookQuery(typed: words.joined(separator: " ")) {
+// Left out when every database searched has BookOrbit turned off.
+let ebooksWanted = searched.isEmpty || searched.contains(where: \.showsBookOrbit)
+if ebooksWanted, folders.isEmpty, onlyFile == nil, let ebookQuery = EbookQuery(typed: words.joined(separator: " ")) {
     var seenBooks = Set<Int>()
     var found: [(id: Int, title: String)] = []
     for book in ebookShelfFile.books where ebookQuery.matches(title: book.title, authors: book.authors) {

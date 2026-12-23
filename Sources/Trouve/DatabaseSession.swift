@@ -27,6 +27,8 @@ enum SessionEvent {
     case smartFoldersChanged
     /// What "recently" means changed (7, 30 or 90 days).
     case recentDaysChanged
+    /// BookOrbit was turned on or off for this database.
+    case bookOrbitShownChanged
 }
 
 /// A window showing a database (see `DatabaseSession.addObserver`).
@@ -66,6 +68,15 @@ final class DatabaseSession {
             settings.update { $0.recentDays = days }
             post(.recentDaysChanged)
             refreshSmartCounts()
+        }
+    }
+    /// Whether this database shows BookOrbit: its sidebar section, and ebooks on the shelves and
+    /// in searches. Turning it off only hides them: shelves and collections stay as they are.
+    var showsBookOrbit: Bool {
+        didSet {
+            let shows = showsBookOrbit
+            settings.update { $0.showBookOrbit = shows }
+            post(.bookOrbitShownChanged)
         }
     }
     /// The sidebar sections' order, comma-separated (see SidebarSection).
@@ -117,6 +128,7 @@ final class DatabaseSession {
         displayName = saved.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? location.name
         smartOrder = saved.smartFolderOrder
         recentDays = saved.recentDays
+        showsBookOrbit = saved.showBookOrbit
         sectionOrder = saved.sidebarSectionOrder
         tagSectionExpanded = saved.tagSectionExpanded
         tree = FolderTree(settings: settings)

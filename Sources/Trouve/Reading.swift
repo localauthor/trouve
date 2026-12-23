@@ -229,6 +229,10 @@ extension WindowState {
         order.removeAll { moving.contains($0) }
         let at = target.flatMap { order.firstIndex(of: $0) } ?? order.count
         order.insert(contentsOf: moving, at: at)
+        // Ebooks hidden in this database keep their places.
+        if !session.showsBookOrbit {
+            order = ShelfOrder.keeping({ $0.hasPrefix("bookorbit:") }, of: session.order(of: shelf), in: order)
+        }
         session.saveOrder(order, of: shelf)
         return true
     }
@@ -236,6 +240,11 @@ extension WindowState {
     /// Ebooks dropped on a shelf, from a BookOrbit list or another shelf: onto the shelf, before
     /// `target` (an order key) when it's shown in your order, else at the end.
     func placeBooks(_ ids: [Int], on shelf: Shelf, before target: String? = nil) {
+        // Dragged from a window of another database: here they wouldn't show.
+        guard session.showsBookOrbit else {
+            errorMessage = "BookOrbit is turned off for this database (Settings ▸ BookOrbit)."
+            return
+        }
         let ebooks = EbookShelves.shared
         let books = ids.compactMap { BookOrbit.shared.book(id: $0) ?? ebooks.bookOrbitBook(id: $0) }
         place(books.filter { ebooks.shelved($0.id)?.shelf != shelf.id }, on: shelf)
@@ -353,7 +362,8 @@ struct ShelfSidebarRow: View {
     var body: some View {
         Label(shelf.title, systemImage: shelf.symbol)
             .lineLimit(1)
-            .badge((state.session.smartCounts[.tag(shelf.tag)] ?? 0) + EbookShelves.shared.count(on: shelf))
+            .badge((state.session.smartCounts[.tag(shelf.tag)] ?? 0)
+                   + (state.session.showsBookOrbit ? EbookShelves.shared.count(on: shelf) : 0))
             .listRowBackground(dropTargeted ? RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.25)) : nil)
             // Files, or ebooks dragged from a BookOrbit list (those travel as text).
             .onDrop(of: [.fileURL, .utf8PlainText, .plainText], isTargeted: $dropTargeted) { providers in
