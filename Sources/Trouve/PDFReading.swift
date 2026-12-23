@@ -232,6 +232,7 @@ struct PDFReadingCommands: View {
             .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
         Button(PDFMarks.highlightMenuTitle) { TrouvePDFView.inKeyWindow()?.marks.highlightSelection() }
             .keyboardShortcut("u", modifiers: .control)
+        Button("Copy Highlights and Notes") { TrouvePDFView.inKeyWindow()?.marks.copyMarks() }
     }
 }
 

@@ -157,6 +157,7 @@ to hand it to Readest.
 | Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ saves |
 | Note on the page | Right-click ▸ **Add Note Here…**; click a note to read or change it |
 | Remove one | Right-click it ▸ **Remove Highlight** / **Remove Note** |
+| Copy them all | Edit ▸ **Copy Highlights and Notes** puts the PDF's highlights and notes on the clipboard, each with its page, as Markdown or Org (Settings ▸ Reading) |
 
 These are standard PDF highlights and notes, saved into the file at once, so PDF Expert and
 other apps show them. Trouvé adds them at the end of the file, as PDF Expert does, and never
@@ -355,6 +356,7 @@ with their last page; picking a PDF opens it in PDF Expert at that page.
 | `FolderWatcher.swift` | Listens for file changes (FSEvents) |
 | `QueryParser.swift` | Turns what you type (OR, NOT, NEAR, "phrases", tag:…) into a database search |
 | `IndexDatabase.swift` | The SQLite full-text index (FTS5) |
+| `HighlightExport.swift` | A PDF's highlights and notes as Markdown or Org |
 | `PDFObjects.swift`, `PDFStructure.swift`, `PDFUpdate.swift` | A small PDF reader and the appending writer that saves highlights and notes, with its checks and backups |
 | `SQLiteConnection.swift` | Small helper for talking to SQLite |
 

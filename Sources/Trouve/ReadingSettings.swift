@@ -14,6 +14,7 @@ struct ReadingSettings: View {
     @State private var problem: String?
     /// Bumped to put the name fields back to the names saved (a rename cancelled).
     @State private var reset = 0
+    @AppStorage(DefaultsKey.highlightCopyFormat) private var copyFormat = HighlightExport.Format.markdown
 
     private struct Rename {
         let id: Shelf.ID
@@ -95,6 +96,10 @@ struct ReadingSettings: View {
                     NSWorkspace.shared.open(folder)
                 }
             }
+            Picker("Copy highlights and notes as", selection: $copyFormat) {
+                ForEach(HighlightExport.Format.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .fixedSize()
         }
         .padding(20)
         // Icons, order, new and removed shelves are saved as they change. (A rename is saved

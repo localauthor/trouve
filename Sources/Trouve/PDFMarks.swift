@@ -317,6 +317,28 @@ final class PDFMarks {
         return true
     }
 
+    // MARK: Copying
+
+    /// Puts the PDF's highlights and notes on the clipboard, in the format chosen in
+    /// Settings ▸ Reading.
+    func copyMarks() {
+        guard let url else { NSSound.beep(); return }
+        let pending = lastSave
+        let format = UserDefaults.standard.string(forKey: DefaultsKey.highlightCopyFormat)
+            .flatMap(HighlightExport.Format.init) ?? .markdown
+        Task {
+            await pending?.value   // a highlight just made is in the file first
+            let items = await Task.detached(priority: .userInitiated) {
+                PDFDocument(url: url).map(HighlightExport.items(in:))
+            }.value
+            guard let items else { NSSound.beep(); return }
+            guard !items.isEmpty else { Self.show("This PDF has no highlights or notes."); return }
+            let text = HighlightExport.text(items, title: url.deletingPathExtension().lastPathComponent, format: format)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+    }
+
     // MARK: Menu
 
     /// The Edit menu item that highlights (⌃U). It's a menu item so you can give it another
