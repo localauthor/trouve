@@ -32,18 +32,13 @@ struct HighlightExportTests {
         #expect(HighlightExport.text(items, title: "Book", format: .org) == """
             * Book
 
-            #+begin_quote
-            To be or not to be (p. xii)
-            #+end_quote
+            - "To be or not to be" (p. xii)
 
-            #+begin_quote
-            Call me Ishmael. (p. 3)
-            #+end_quote
-
-            Opening line
+            - "Call me Ishmael." (p. 3)
+              Opening line
               * not a heading
 
-              *Note* (p. 5): Check the source
+            - Note (p. 5): Check the source
 
             """)
     }

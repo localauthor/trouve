@@ -135,6 +135,7 @@ struct FileListView: View {
                             Button("Rename…") { state.beginRename(ids) }
                                 .disabled(ids.count != 1)
                             if !state.onlyFolders(ids) { Button("Tags…") { state.beginEditingTags(ids) } }
+                            if state.hasPDF(ids) { Button("Copy Highlights and Notes") { state.copyHighlights(ids) } }
                         }
                         ReadingMenu(state: state, ids: ids)
                         if !onlyEbooks {

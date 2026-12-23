@@ -157,7 +157,7 @@ to hand it to Readest.
 | Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ saves |
 | Note on the page | Right-click ▸ **Add Note Here…**; click a note to read or change it |
 | Remove one | Right-click it ▸ **Remove Highlight** / **Remove Note** |
-| Copy them all | Edit ▸ **Copy Highlights and Notes** puts the PDF's highlights and notes on the clipboard, each with its page, as Markdown or Org (Settings ▸ Reading) |
+| Copy them all | Edit ▸ **Copy Highlights and Notes**, or right-click files in the list, puts their highlights and notes on the clipboard, each with its page, as Markdown or Org (Settings ▸ General) |
 
 These are standard PDF highlights and notes, saved into the file at once, so PDF Expert and
 other apps show them. Trouvé adds them at the end of the file, as PDF Expert does, and never

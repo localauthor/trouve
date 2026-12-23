@@ -90,6 +90,16 @@ extension WindowState {
         if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
     }
 
+    /// Whether any of these is a PDF file (which may have highlights to copy).
+    func hasPDF(_ ids: Set<Int64>) -> Bool {
+        items(ids).contains { $0.kind == "pdf" && !EbookShelves.isEbook($0) }
+    }
+
+    func copyHighlights(_ ids: Set<Int64>) {
+        let urls = items(ids).filter { $0.kind == "pdf" && !EbookShelves.isEbook($0) }.map(\.url)
+        if !urls.isEmpty { PDFMarks.copyMarks(of: urls) }
+    }
+
     func beginRename(_ ids: Set<Int64>) {
         guard ids.count == 1, let item = items(ids).first, !EbookShelves.isEbook(item) else { return }
         renameTarget = item

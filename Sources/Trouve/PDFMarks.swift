@@ -319,21 +319,33 @@ final class PDFMarks {
 
     // MARK: Copying
 
-    /// Puts the PDF's highlights and notes on the clipboard, in the format chosen in
-    /// Settings ▸ Reading.
+    /// Copies this PDF's highlights and notes (Edit ▸ Copy Highlights and Notes).
     func copyMarks() {
         guard let url else { NSSound.beep(); return }
-        let pending = lastSave
+        Self.copyMarks(of: [url], after: lastSave)
+    }
+
+    /// Puts the highlights and notes of these PDFs on the clipboard, each file under its name,
+    /// in the format chosen in Settings ▸ General. `pending` is a save to wait for, so a
+    /// highlight just made is in the file first.
+    static func copyMarks(of urls: [URL], after pending: Task<Void, Never>? = nil) {
         let format = UserDefaults.standard.string(forKey: DefaultsKey.highlightCopyFormat)
             .flatMap(HighlightExport.Format.init) ?? .markdown
         Task {
-            await pending?.value   // a highlight just made is in the file first
-            let items = await Task.detached(priority: .userInitiated) {
-                PDFDocument(url: url).map(HighlightExport.items(in:))
+            await pending?.value
+            let text = await Task.detached(priority: .userInitiated) {
+                urls.compactMap { url -> String? in
+                    guard let document = PDFDocument(url: url) else { return nil }
+                    let items = HighlightExport.items(in: document)
+                    guard !items.isEmpty else { return nil }
+                    return HighlightExport.text(items, title: url.deletingPathExtension().lastPathComponent,
+                                                format: format)
+                }.joined(separator: "\n")
             }.value
-            guard let items else { NSSound.beep(); return }
-            guard !items.isEmpty else { Self.show("This PDF has no highlights or notes."); return }
-            let text = HighlightExport.text(items, title: url.deletingPathExtension().lastPathComponent, format: format)
+            guard !text.isEmpty else {
+                show(urls.count == 1 ? "This PDF has no highlights or notes." : "These PDFs have no highlights or notes.")
+                return
+            }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }

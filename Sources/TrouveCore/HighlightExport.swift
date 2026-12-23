@@ -109,34 +109,31 @@ public enum HighlightExport {
 
     // MARK: Writing
 
-    /// The items under a heading with the file's name.
+    /// The items under a heading with the file's name. Markdown quotes each highlight; Org has
+    /// no one-line quote, so there each is a list item, with its note indented under it.
     public static func text(_ items: [Item], title: String, format: Format) -> String {
         var blocks = [(format == .org ? "* " : "# ") + title]
         for item in items {
             let page = "(p. \(item.page))"
-            guard let quote = item.quote else {
-                let label = format == .org ? "*Note*" : "**Note**"
-                // Indented, so that "*Note*" at the start of an Org line isn't read as a heading.
-                let indent = format == .org ? "  " : ""
-                blocks.append(indent + "\(label) \(page): " + (format == .org ? orgSafe(item.note) : item.note))
-                continue
-            }
-            let line = quote.isEmpty ? page : "\(quote) \(page)"
             switch format {
-            case .markdown: blocks.append("> " + line)
-            case .org: blocks.append("#+begin_quote\n\(orgSafe(line))\n#+end_quote")
-            }
-            if !item.note.isEmpty {
-                blocks.append(format == .org ? orgSafe(item.note) : item.note)
+            case .markdown:
+                if let quote = item.quote {
+                    blocks.append("> " + (quote.isEmpty ? page : "\(quote) \(page)"))
+                    if !item.note.isEmpty { blocks.append(item.note) }
+                } else {
+                    blocks.append("**Note** \(page): \(item.note)")
+                }
+            case .org:
+                // Indented, so a note's line starting with "*" isn't read as a heading.
+                let note = item.note.replacingOccurrences(of: "\n", with: "\n  ")
+                if let quote = item.quote {
+                    let line = quote.isEmpty ? "- \(page)" : "- \"\(quote)\" \(page)"
+                    blocks.append(note.isEmpty ? line : "\(line)\n  \(note)")
+                } else {
+                    blocks.append("- Note \(page): \(note)")
+                }
             }
         }
         return blocks.joined(separator: "\n\n") + "\n"
-    }
-
-    /// Indents any line Org would read as a heading or a keyword.
-    private static func orgSafe(_ text: String) -> String {
-        text.components(separatedBy: "\n")
-            .map { $0.hasPrefix("*") || $0.hasPrefix("#+") ? "  " + $0 : $0 }
-            .joined(separator: "\n")
     }
 }

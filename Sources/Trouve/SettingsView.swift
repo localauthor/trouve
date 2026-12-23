@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrouveCore
 
 /// Trouvé ▸ Settings… (⌘,)
 struct SettingsView: View {
@@ -24,6 +25,7 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @Environment(AppPreferences.self) private var preferences
+    @AppStorage(DefaultsKey.highlightCopyFormat) private var copyFormat = HighlightExport.Format.markdown
 
     var body: some View {
         @Bindable var preferences = preferences
@@ -37,6 +39,9 @@ private struct GeneralSettings: View {
             } label: {
                 Text("Quick search from any app")
                 Text("A small search panel over whatever you're doing. ↩ opens the result in Trouvé at the first match. ⌥Space types a space in some apps; pick another key if that bothers you.")
+            }
+            Picker("Copy highlights and notes as", selection: $copyFormat) {
+                ForEach(HighlightExport.Format.allCases, id: \.self) { Text($0.title).tag($0) }
             }
         }
         .formStyle(.grouped)
