@@ -16,12 +16,15 @@ public struct TextState: Equatable, Sendable {
     public var unread: UnreadReason?
     /// Whether there's any text to search (a scanned PDF has none).
     public var hasText: Bool
+    /// Whether it's a PDF with no text on most of its pages (see `PageText`).
+    public var mostlyMissing: Bool
     /// The date of the version that was read, slightly off if it isn't read in full yet.
     public var modified: Double
 
-    public init(unread: UnreadReason?, hasText: Bool, modified: Double) {
+    public init(unread: UnreadReason?, hasText: Bool, mostlyMissing: Bool = false, modified: Double) {
         self.unread = unread
         self.hasText = hasText
+        self.mostlyMissing = mostlyMissing
         self.modified = modified
     }
 }

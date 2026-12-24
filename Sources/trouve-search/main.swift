@@ -47,6 +47,9 @@ import TrouveCore
 //       "page TAB label" of the first page of PDF that contains the search terms (1 if none).
 //   trouve-search --terms [--] QUERY...
 //       The words and phrases to look for in a file, one per line.
+//   trouve-search --mcp FOLDER...
+//       Runs until its input ends, letting an assistant such as Claude search the main database
+//       and read pages of its files, only inside the folders given (see LibraryConnector).
 //
 // QUERY uses exactly the syntax of Trouvé's search box, including type:pdf, -type:epub, after:30d
 // and before:2023-06, and finds and ranks files the same way: the parsing and the search itself
@@ -76,6 +79,7 @@ var listDatabases = false
 var shelfName: String?
 var listShelves = false
 var ebookURL: String?
+var connectorFolders: [String]?   // --mcp FOLDER...
 var words: [String] = []
 
 var arguments = Array(CommandLine.arguments.dropFirst())
@@ -104,6 +108,8 @@ while !arguments.isEmpty {
         pagePDF = (value as NSString).expandingTildeInPath; arguments.removeFirst()
     case "--terms":
         termsOnly = true
+    case "--mcp":
+        connectorFolders = arguments; arguments.removeAll()
     case "--db":
         guard let value = arguments.first else { fail("--db needs a database name") }
         databaseNames.append(value); arguments.removeFirst()
@@ -129,6 +135,7 @@ while !arguments.isEmpty {
                    trouve-search --file PATH QUERY
                    trouve-search --render PAGE PDF OUT [--size PIXELS] QUERY
                    trouve-search --terms QUERY
+                   trouve-search --mcp FOLDER...
                    trouve-search --list-dbs
                    trouve-search --list-shelves
                    trouve-search --ebook-url bookorbit:ID
@@ -151,6 +158,20 @@ let library = DatabaseLibrary(folder: supportFolder.appendingPathComponent("Data
 
 if listDatabases {
     library.all().forEach { print(library.displayName(of: $0)) }
+    exit(0)
+}
+
+// MARK: - --mcp
+
+if let connectorFolders {
+    let index = indexOverride ?? DatabaseLocation.indexForSearch(supportFolder: supportFolder).path
+    let connector = LibraryConnector(folders: connectorFolders, indexURL: URL(fileURLWithPath: index))
+    while let line = readLine() {
+        autoreleasepool {
+            guard let answer = connector.answer(to: line) else { return }
+            FileHandle.standardOutput.write(Data((answer + "\n").utf8))
+        }
+    }
     exit(0)
 }
 
@@ -225,96 +246,20 @@ do {
 }
 if filters.wantsFolders { exit(0) }   // folders aren't indexed; only the app lists them
 
-let terms = QueryParser.highlightTerms(from: typed)
-/// The search's NEAR groups: their words are shown only where they're close, as in the app.
-let nearGroups = QueryParser.nearGroups(from: typed)
-let termsOutsideNear = NearSpots.terms(terms, outside: nearGroups)
-
-// MARK: - Finding the terms in a text
-
-let searchOptions: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-
-/// A phrase comes from the query without its punctuation ("Mrs. Fairfax, Thornfield" is
-/// searched as "Mrs Fairfax Thornfield"), so in the text its words may have any spaces,
-/// punctuation or line breaks between them. This is a pattern for that (nil for one word,
-/// which is looked for as written, ignoring case and accents).
-let phrasePatterns: [String: NSRegularExpression] = Dictionary(uniqueKeysWithValues: terms.compactMap { term in
-    let words = term.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-    guard words.count > 1 else { return nil }
-    let pattern = words.map(NSRegularExpression.escapedPattern(for:)).joined(separator: #"[^\p{L}\p{N}]+"#)
-    return (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])).map { (term, $0) }
-})
-
-/// Where `term` first occurs in `range` of `text` (location NSNotFound if it doesn't).
-func find(_ term: String, in text: NSString, range: NSRange) -> NSRange {
-    if let pattern = phrasePatterns[term] {
-        return pattern.firstMatch(in: text as String, range: range)?.range ?? NSRange(location: NSNotFound, length: 0)
-    }
-    return text.range(of: term, options: searchOptions, range: range)
-}
-
-/// Finds one kind of match: the first at or after a location, as the ranges of its words
-/// (several for a NEAR group, one for a term), or nil when there are no more.
-typealias Finder = (Int) -> NearSpots.Spot?
-
-/// What to look for in `text`. With `near`, the words of NEAR groups count only where they're
-/// close; without, every word does (for a text where they aren't, such as one that matched by name).
-func finders(in text: NSString, near: Bool) -> [Finder] {
-    let words = (near ? termsOutsideNear : terms).map { term -> Finder in
-        { location in
-            guard location < text.length else { return nil }
-            let found = find(term, in: text, range: NSRange(location: location, length: text.length - location))
-            return found.location == NSNotFound || found.length == 0 ? nil : [found]
-        }
-    }
-    return words + (near ? nearGroups.map { NearSpots.Finder($0, in: text).next(from:) } : [])
-}
-
-/// The whole stretch of a match, from its first word to its last.
-func stretch(of spot: NearSpots.Spot) -> NSRange {
-    spot.dropFirst().reduce(spot[0], NSUnionRange)
-}
-
-/// Every match in a (short) text, or when no NEAR words are close in it, every word.
-func allSpots(in text: NSString) -> [NearSpots.Spot] {
-    for near in nearGroups.isEmpty ? [false] : [true, false] {
-        var spots: [NearSpots.Spot] = []
-        for finder in finders(in: text, near: near) {
-            var location = 0
-            while let spot = finder(location) {
-                spots.append(spot)
-                location = NSMaxRange(stretch(of: spot))
-            }
-        }
-        if !spots.isEmpty { return spots }
-    }
-    return []
-}
+/// Finds the search's words and phrases in a text.
+let finder = PassageFinder(typed: typed)
 
 // MARK: - --terms and --page
 
 if termsOnly {
-    terms.forEach { print($0) }
+    finder.terms.forEach { print($0) }
     exit(0)
-}
-
-/// Spaces, tabs, line and page breaks become one space, so phrases split across lines still match.
-func squeezed(_ text: String) -> String {
-    text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
 }
 
 if let pagePDF {
     guard let document = PDFDocument(url: URL(fileURLWithPath: pagePDF)) else { fail("Could not open \(pagePDF)") }
-    for near in nearGroups.isEmpty ? [false] : [true, false] {
-        for index in 0..<document.pageCount {
-            guard let text = document.page(at: index)?.string as NSString? else { continue }
-            if finders(in: text, near: near).contains(where: { $0(0) != nil }) {
-                print("\(index + 1)\t\(document.page(at: index)?.label ?? String(index + 1))")
-                exit(0)
-            }
-        }
-    }
-    print("1\t\(document.page(at: 0)?.label ?? "1")")
+    let index = finder.firstMatch(in: (0..<document.pageCount).lazy.map { (document.page(at: $0)?.string ?? "") as NSString }) ?? 0
+    print("\(index + 1)\t\(document.page(at: index)?.label ?? String(index + 1))")
     exit(0)
 }
 
@@ -325,7 +270,7 @@ if let render {
           let page = document.page(at: render.page - 1) else { fail("Could not open page \(render.page) of \(render.pdf)") }
     let text = (page.string ?? "") as NSString
     let box = page.bounds(for: .cropBox)
-    for spot in allSpots(in: text) {
+    for spot in finder.spots(in: text) {
         var highest: (down: CGFloat, across: CGFloat)?
         for range in spot {
             // Highlights are added to the copy in memory only; the PDF is never saved.
@@ -426,13 +371,11 @@ let indexes = Dictionary(sources.map { ($0.key, $0.db) }, uniquingKeysWith: { fi
 
 // MARK: - Excerpts
 
-let formFeed: unichar = 0x0C
-
 /// Marks every match in `flat` with \u{1} … \u{2}.
 func marked(_ flat: String) -> String {
     let text = flat as NSString
     var ranges: [NSRange] = []
-    for range in allSpots(in: text).joined() where !ranges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
+    for range in finder.spots(in: text).joined() where !ranges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
         ranges.append(range)
     }
     var result = ""
@@ -451,85 +394,25 @@ let clean = { (s: String) in
         .replacingOccurrences(of: "\u{1E}", with: " ").replacingOccurrences(of: "\u{1F}", with: " ")
 }
 
-/// Up to `maxLines` excerpts from one file's text, each with its page (0 if unknown).
+/// The excerpts from one file's text (up to --lines), each with its page (0 if unknown).
 /// A PDF's pages are separated by form feeds (see TextExtractor.pdfText in the app); PDFs
 /// indexed before that have none, so their pages are unknown until Trouvé reads them again.
 func excerpts(id: Int64, in db: IndexDatabase, isPDF: Bool) -> [(page: Int, place: String, text: String)] {
-    guard linesPerFile != 0, !terms.isEmpty else { return [] }
+    guard linesPerFile != 0, !finder.terms.isEmpty else { return [] }
     let content: NSString
     do {
-        let text = try db.content(of: id)
-        if nearGroups.isEmpty {
-            content = text as NSString
-        } else {
-            // Copied to UTF-16: NEAR reads the words around many places, which is much slower
-            // in a Swift string's NSString. (Other searches would only lose time to the copy.)
-            let units = Array(text.utf16)
-            content = NSString(characters: units, length: units.count)
-        }
+        content = finder.searchable(try db.content(of: id))
     } catch {
         fail(error.localizedDescription)
     }
-    if !nearGroups.isEmpty {
-        let found = excerpts(from: content, isPDF: isPDF, near: true)
-        if !found.isEmpty { return found }
-    }
-    return excerpts(from: content, isPDF: isPDF, near: false)
-}
-
-/// The same, from the text itself (see `finders(in:near:)`).
-func excerpts(from content: NSString, isPDF: Bool, near: Bool) -> [(page: Int, place: String, text: String)] {
-    let maxLines = linesPerFile ?? (onlyFile == nil ? 5 : Int.max)
-    let length = content.length
-    guard length > 0 else { return [] }
     let knowsPages = isPDF && content.range(of: "\u{C}").location != NSNotFound
-
-    var found: [(page: Int, place: String, text: String)] = []
-    var cursor = 0
-    var page = 1
-    var counted = 0   // form feeds and characters are counted up to here
-    var offset = 0
-    // Each one's next match, searched for again only once the cursor has passed it
-    // (searching for every one from the cursor each time is far too slow for every match).
-    let searches = finders(in: content, near: near)
-    var next = searches.map { $0(0) }
-    while found.count < maxLines, cursor < length {
-        // The earliest match from `cursor` on.
-        for (index, search) in searches.enumerated() {
-            if let spot = next[index], spot[0].location < cursor { next[index] = search(cursor) }
-        }
-        guard let spot = next.compactMap({ $0 }).min(by: { $0[0].location < $1[0].location }) else { break }
-        let best = stretch(of: spot)
-        for index in counted..<best.location {
-            let unit = content.character(at: index)
-            if !UTF16.isTrailSurrogate(unit) { offset += 1 }
-            if unit == formFeed {
-                page += 1
-                if isPDF { offset = 0 }   // counted from the start of the page
-            }
-        }
-        counted = best.location
-        // About 60 characters before the match and 140 after its first word (or a little after
-        // its last, if NEAR words are farther apart than that), cut at whole words.
-        let start = max(0, best.location - 60)
-        let end = min(length, max(NSMaxRange(spot[0]) + 140, NSMaxRange(best) + 40))
-        var flat = squeezed(content.substring(with: NSRange(location: start, length: end - start)))
-            .trimmingCharacters(in: .whitespaces)
-        if start > 0, let space = flat.firstIndex(of: " ") { flat = "…" + flat[flat.index(after: space)...] }
-        if end < length, let space = flat.lastIndex(of: " ") { flat = String(flat[..<space]) + "…" }
+    let most = linesPerFile ?? (onlyFile == nil ? 5 : Int.max)
+    return finder.passages(in: content, paged: isPDF, limit: most).map { passage in
         // With --file, what the preview needs to find this match in the file.
-        var place = ""
-        if onlyFile != nil {
-            let matchEnd = NSMaxRange(best)
-            let after = content.substring(with: NSRange(location: matchEnd, length: min(60, length - matchEnd)))
-            place = "\u{1F}\(offset)\u{1F}\(clean(content.substring(with: best)))\u{1F}\(clean(after))"
-        }
-        found.append((knowsPages ? page : 0, place, marked(flat)))
-        cursor = end   // the next excerpt starts after this one
+        let place = onlyFile == nil ? "" : "\u{1F}\(passage.offset)\u{1F}\(clean(passage.match))\u{1F}\(clean(passage.after))"
+        return (knowsPages ? passage.page : 0, place, marked(passage.text))
     }
-    return found
 }
-
 
 var output = ""
 for merged in results {

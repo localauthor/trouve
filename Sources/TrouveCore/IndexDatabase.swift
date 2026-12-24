@@ -340,6 +340,11 @@ public final class IndexDatabase: @unchecked Sendable {
         if !columns.contains("unread") {
             try writer.execute("ALTER TABLE files ADD COLUMN unread INTEGER NOT NULL DEFAULT 0")
         }
+        // 1 for a PDF with no text on most of its pages (see PageText), else 0.
+        // NULL until it's worked out (see fillInTextless).
+        if !columns.contains("textless") {
+            try writer.execute("ALTER TABLE files ADD COLUMN textless INTEGER")
+        }
     }
 
     // MARK: - Writing (used by the indexer)
@@ -354,16 +359,17 @@ public final class IndexDatabase: @unchecked Sendable {
                 if let reason = record.unread, try keepText(of: record, reason) { continue }
                 let storedDate = record.unread == nil ? record.modified : record.modified - 0.001
                 let unread = record.unread?.rawValue ?? 0
+                let textless = Self.textless(record)
                 let existingID = try writer.query("SELECT id FROM files WHERE path = ?", [record.path]) { $0.int(0) }.first
                 let id: Int64
                 if let existingID {
                     id = existingID
-                    try writer.execute("UPDATE files SET name = ?, kind = ?, size = ?, modified = ?, added = CASE WHEN added > 0 THEN added ELSE ? END, pages = ?, labels = ?, tags = ?, comment = ?, unread = ? WHERE id = ?",
-                                       [record.name, record.kind, record.size, storedDate, record.added, record.pages, record.labels, tags, record.comment, unread, id])
+                    try writer.execute("UPDATE files SET name = ?, kind = ?, size = ?, modified = ?, added = CASE WHEN added > 0 THEN added ELSE ? END, pages = ?, labels = ?, tags = ?, comment = ?, unread = ?, textless = ? WHERE id = ?",
+                                       [record.name, record.kind, record.size, storedDate, record.added, record.pages, record.labels, tags, record.comment, unread, textless, id])
                     try writer.execute("DELETE FROM fts WHERE rowid = ?", [id])
                 } else {
-                    try writer.execute("INSERT INTO files (path, name, kind, size, modified, added, pages, labels, tags, comment, unread) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                                       [record.path, record.name, record.kind, record.size, storedDate, record.added, record.pages, record.labels, tags, record.comment, unread])
+                    try writer.execute("INSERT INTO files (path, name, kind, size, modified, added, pages, labels, tags, comment, unread, textless) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                       [record.path, record.name, record.kind, record.size, storedDate, record.added, record.pages, record.labels, tags, record.comment, unread, textless])
                     id = writer.lastInsertedID
                 }
                 // Text goes in "precomposed" form so é typed on the keyboard and é from a
@@ -372,7 +378,7 @@ public final class IndexDatabase: @unchecked Sendable {
                                       record.name.precomposedStringWithCanonicalMapping,
                                       record.path.precomposedStringWithCanonicalMapping,
                                       Self.searchedTags(record.tags),
-                                      record.content.precomposedStringWithCanonicalMapping]
+                                      Self.withoutNulls(record.content).precomposedStringWithCanonicalMapping]
                 if ftsHasComment {
                     values.append(record.comment.precomposedStringWithCanonicalMapping)
                     try writer.execute("INSERT INTO fts (rowid, name, path, tags, content, comment) VALUES (?, ?, ?, ?, ?, ?)", values)
@@ -381,6 +387,56 @@ public final class IndexDatabase: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// SQLite takes a null character for the end of the text, and some PDFs have them (JSTOR's, on
+    /// the cover sheet): each becomes a space, or everything after the first would be lost.
+    private static func withoutNulls(_ text: String) -> String {
+        text.utf8.contains(0) ? text.replacingOccurrences(of: "\0", with: " ") : text
+    }
+
+    /// What goes in the textless column. Nil for a PDF that's only listed so far, not read
+    /// (its labels aren't known yet either).
+    private static func textless(_ record: FileRecord) -> Int64? {
+        guard record.path.lowercased().hasSuffix(".pdf") else { return 0 }
+        if record.labels == nil && record.content.isEmpty { return nil }
+        return PageText.isMostlyMissing(in: record.content) ? 1 : 0
+    }
+
+    /// Picks the PDFs with no text on most of their pages (for a smart folder). Not those that
+    /// couldn't be read yet: they may well have text.
+    public static let textlessFilter = SQLFilter(condition: "f.textless = 1 AND f.unread = 0", values: [])
+
+    /// Works out which PDFs indexed before the textless column existed have no text on most of
+    /// their pages, from the text in the index: no file is opened. A PDF whose text has fewer pages
+    /// than the PDF was cut off at a null character (see `withoutNulls`): it's marked as changed, so
+    /// the next scan reads it again. `willMark` is called before the first is. Returns how many were
+    /// looked at, and how many of them marked.
+    @discardableResult
+    public func fillInTextless(willMark: () -> Void = {}, shouldStop: () -> Bool = { false }) throws -> (done: Int, cutOff: Int) {
+        var done = 0, cutOff = 0
+        try writer.execute("UPDATE files SET textless = 0 WHERE textless IS NULL AND lower(path) NOT LIKE '%.pdf'")
+        let missing = try writer.query("SELECT id, pages FROM files WHERE textless IS NULL") { (id: $0.int(0), pages: $0.int(1)) }
+        for start in stride(from: 0, to: missing.count, by: 100) {
+            if shouldStop() { break }
+            let values = try missing[start..<min(start + 100, missing.count)].compactMap { file in
+                try reader.query("SELECT content FROM fts WHERE rowid = ?", [file.id]) {
+                    let content = $0.string(0)
+                    return (id: file.id, textless: PageText.isMostlyMissing(in: content) ? 1 : 0,
+                            cutOff: PageText.pageCount(of: content) < file.pages)
+                }.first
+            }
+            if cutOff == 0, values.contains(where: \.cutOff) { willMark() }
+            try writer.transaction {
+                for value in values {
+                    try writer.execute("UPDATE files SET textless = ?, modified = modified - ? WHERE id = ?",
+                                       [value.textless, value.cutOff ? 0.001 : 0, value.id])
+                }
+            }
+            done += values.count
+            cutOff += values.filter(\.cutOff).count
+        }
+        return (done, cutOff)
     }
 
     /// For a file already in the index that can't be read now: updates everything but its text,
@@ -409,10 +465,11 @@ public final class IndexDatabase: @unchecked Sendable {
     public func textState(ofPath path: String) throws -> TextState? {
         // A scanned PDF's text is only the form feeds between its pages.
         try reader.query("""
-            SELECT f.unread, trim(fts.content, char(9, 10, 12, 13, 32)) != '', f.modified
+            SELECT f.unread, trim(fts.content, char(9, 10, 12, 13, 32)) != '', f.modified, f.textless
             FROM files f JOIN fts ON fts.rowid = f.id WHERE f.path = ?
             """, [path]) {
-            TextState(unread: UnreadReason(rawValue: $0.int(0)), hasText: $0.int(1) != 0, modified: $0.double(2))
+            TextState(unread: UnreadReason(rawValue: $0.int(0)), hasText: $0.int(1) != 0,
+                      mostlyMissing: $0.int(3) != 0, modified: $0.double(2))
         }.first
     }
 
@@ -719,6 +776,16 @@ public final class IndexDatabase: @unchecked Sendable {
             hit.modified = row.double(5)
             return (hit, row.isNull(6) ? nil : row.double(6))
         }
+    }
+
+    /// One file, if it's inside `folders`.
+    public func hit(id: Int64, inside folders: [String]) throws -> SearchHit? {
+        guard let (condition, values) = Self.pathCondition(column: "f.path", folders: folders) else { return nil }
+        return try reader.query("SELECT f.path, f.kind, f.pages, \(labelsColumn) FROM files f WHERE f.id = ? AND \(condition)",
+                                [id] + values) { row in
+            SearchHit(id: id, path: row.string(0), kind: row.string(1), pages: row.int(2),
+                      labels: row.isNull(3) ? nil : row.string(3))
+        }.first
     }
 
     /// The indexed text of one file ("" if there is none).

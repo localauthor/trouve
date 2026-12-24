@@ -167,7 +167,8 @@ final class Indexer: @unchecked Sendable {
         addCommentColumn()
         fillInNewColumns()
         fillInPageLabels()
-        return markPDFsForPageBreaks()
+        let cutOff = fillInTextless()
+        return markPDFsForPageBreaks() || cutOff
     }
 
     /// Once everything asked for before this is done, notes that the index has caught up with
@@ -354,6 +355,18 @@ final class Indexer: @unchecked Sendable {
             if updates.count == 200 { setLabels(updates); updates.removeAll() }
         }
         setLabels(updates)
+    }
+
+    /// Finds the scans among PDFs indexed before Trouvé looked for them (some seconds, once).
+    /// Returns whether it also found PDFs whose text was cut off, to be read again.
+    private func fillInTextless() -> Bool {
+        var found = (done: 0, cutOff: 0)
+        write("look for PDFs without text") {
+            // The checkpoint goes first: should Trouvé quit partway, the next launch still finds those marked.
+            found = try db.fillInTextless(willMark: { forgetCheckpoint() }, shouldStop: { stopping })
+        }
+        if found.done > 0 { changed() }
+        return found.cutOff > 0
     }
 
     /// Finder's "Date Added". Some files carry a bogus one from the program that copied

@@ -1,0 +1,35 @@
+{
+  "manifest_version": "0.3",
+  "name": "trouve",
+  "display_name": "Trouvé",
+  "version": "1.0.0",
+  "description": "Ask Claude questions about the files Trouvé has indexed",
+  "long_description": "Claude searches the folders you choose in your main Trouvé database, reads the pages that look promising, and answers with quotes and page numbers.\n\nIt only reads Trouvé's index, and changes nothing. The passages and pages Claude looks up are sent to Claude as part of your conversation. Files in folders you don't choose can't be searched or read.",
+  "author": { "name": "Grant Rosson" },
+  "repository": { "type": "git", "url": "https://github.com/localauthor/trouve" },
+  "license": "GPL-3.0",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/trouve-search",
+    "mcp_config": {
+      "command": "${__dirname}/server/trouve-search",
+      "args": ["--mcp", "${user_config.folders}"]
+    }
+  },
+  "tools": [
+    { "name": "search_library", "description": "Search the library" },
+    { "name": "search_in_file", "description": "Search in one file" },
+    { "name": "read_pages", "description": "Read pages" }
+  ],
+  "user_config": {
+    "folders": {
+      "type": "directory",
+      "title": "Folders Claude may search",
+      "description": "Only files inside these folders, and only those Trouvé has indexed. Whatever Claude looks up is sent to Claude.",
+      "multiple": true,
+      "required": true
+    }
+  },
+  "compatibility": { "platforms": ["darwin"] }
+}
