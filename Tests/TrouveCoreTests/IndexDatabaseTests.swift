@@ -153,6 +153,26 @@ private func record(_ path: String, content: String = "", tags: [String] = [], m
         #expect(try db.fillInTextless() == (done: 0, cutOff: 0))      // only once
     }
 
+    /// Quitting partway must not lose track of the PDFs already marked.
+    @Test func saysBeforeMarkingCutOffPDFs() throws {
+        let index = try TemporaryIndex()
+        try index.db.save((0..<150).map { record("/c/\($0).pdf", content: page, pages: $0 == 50 ? 2 : 1) })
+        index.db.close()
+        let old = try SQLiteConnection(path: index.fileURL.path)
+        try old.execute("UPDATE files SET textless = NULL")
+        old.close()
+
+        let db = try IndexDatabase(fileURL: index.fileURL)
+        var modifiedWhenTold: [Double?] = []
+        var batches = 0
+        let first = try db.fillInTextless(willMark: { modifiedWhenTold.append(try? db.stamp(for: "/c/50.pdf")?.modified) },
+                                          shouldStop: { batches += 1; return batches > 1 })
+        #expect(first == (done: 100, cutOff: 1))
+        #expect(modifiedWhenTold == [1_000])   // once, and not marked yet
+        #expect(try db.stamp(for: "/c/50.pdf")?.modified != 1_000)
+        #expect(try db.fillInTextless() == (done: 50, cutOff: 0))
+    }
+
     @Test func textAfterANullCharacterIsKept() throws {
         let index = try TemporaryIndex()
         try index.db.save([record("/c/jstor.pdf", content: "cover\0\u{C}walden\0pond", pages: 2)])

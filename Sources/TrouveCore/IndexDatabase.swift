@@ -385,9 +385,10 @@ public final class IndexDatabase: @unchecked Sendable {
     /// Works out which PDFs indexed before the textless column existed have no text on most of
     /// their pages, from the text in the index: no file is opened. A PDF whose text has fewer pages
     /// than the PDF was cut off at a null character (see `withoutNulls`): it's marked as changed, so
-    /// the next scan reads it again. Returns how many were looked at, and how many of them marked.
+    /// the next scan reads it again. `willMark` is called before the first is. Returns how many were
+    /// looked at, and how many of them marked.
     @discardableResult
-    public func fillInTextless(shouldStop: () -> Bool = { false }) throws -> (done: Int, cutOff: Int) {
+    public func fillInTextless(willMark: () -> Void = {}, shouldStop: () -> Bool = { false }) throws -> (done: Int, cutOff: Int) {
         var done = 0, cutOff = 0
         try writer.execute("UPDATE files SET textless = 0 WHERE textless IS NULL AND lower(path) NOT LIKE '%.pdf'")
         let missing = try writer.query("SELECT id, pages FROM files WHERE textless IS NULL") { (id: $0.int(0), pages: $0.int(1)) }
@@ -400,6 +401,7 @@ public final class IndexDatabase: @unchecked Sendable {
                             cutOff: PageText.pageCount(of: content) < file.pages)
                 }.first
             }
+            if cutOff == 0, values.contains(where: \.cutOff) { willMark() }
             try writer.transaction {
                 for value in values {
                     try writer.execute("UPDATE files SET textless = ?, modified = modified - ? WHERE id = ?",

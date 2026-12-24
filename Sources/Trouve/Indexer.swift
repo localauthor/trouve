@@ -361,9 +361,11 @@ final class Indexer: @unchecked Sendable {
     /// Returns whether it also found PDFs whose text was cut off, to be read again.
     private func fillInTextless() -> Bool {
         var found = (done: 0, cutOff: 0)
-        write("look for PDFs without text") { found = try db.fillInTextless(shouldStop: { stopping }) }
+        write("look for PDFs without text") {
+            // The checkpoint goes first: should Trouvé quit partway, the next launch still finds those marked.
+            found = try db.fillInTextless(willMark: { forgetCheckpoint() }, shouldStop: { stopping })
+        }
         if found.done > 0 { changed() }
-        if found.cutOff > 0 { forgetCheckpoint() }   // should Trouvé quit before they're read again
         return found.cutOff > 0
     }
 
