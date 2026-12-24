@@ -180,6 +180,12 @@ final class DatabaseSession {
 
     /// Called once when the app has launched.
     func start() {
+        if let file = settings.setAside {
+            tellSetAside(file, what: "the settings of the database “\(location.name)”",
+                         means: "Your files haven’t changed, and those already indexed can still be found. "
+                            + "Add your folders again to keep the index up to date. "
+                            + "Smart folders and saved searches start empty.")
+        }
         loadSettings()
         loadSavedSearches()
         loadSmartFolders()
@@ -316,6 +322,7 @@ final class DatabaseSession {
         guard !added.isEmpty else { return [] }
         folders.append(contentsOf: added)
         saveSettings()
+        settings.update { $0.foldersLost = false }
         foldersChanged()
         indexer.scan(folders: added.map(\.path))
         return added

@@ -21,14 +21,15 @@ struct CrossSearchTests {
         return db
     }
 
-    @Test func mergesBestFirstAndRenumbers() throws {
+    @Test func mergesBestFirstWithIDsOfTheirOwn() throws {
         let a = try index("a", [("/a/one.txt", "meridian once"), ("/a/two.txt", "nothing here")])
         let b = try index("b", [("/b/three.txt", "meridian meridian meridian meridian")])
         let result = try CrossSearch.search(typed: "meridian", in: [
             .init(key: "A", name: "Alpha", db: a), .init(key: "B", name: "Beta", db: b),
         ])
         #expect(Set(result.items.map(\.path)) == ["/a/one.txt", "/b/three.txt"])
-        #expect(result.items.map(\.id) == [1, 2])   // new ids: the two indexes both have an id 1
+        #expect(Set(result.items.map(\.id)).count == 2)   // the two indexes both have an id 1
+        #expect(result.items.allSatisfy { $0.id > 1_000_000_000 })   // never taken for an index's own
         let first = try #require(result.items.first)
         #expect(first.path == "/b/three.txt")        // more matches, better score
         #expect(first.databases == ["Beta"])
@@ -43,7 +44,21 @@ struct CrossSearchTests {
         ])
         #expect(result.items.count == 1)
         #expect(result.items[0].databases == ["Alpha", "Beta"])
-        #expect(Set(result.origins[1] ?? []) == [.init(key: "A", id: 1), .init(key: "B", id: 2)])
+        #expect(Set(result.origins[result.items[0].id] ?? []) == [.init(key: "A", id: 1), .init(key: "B", id: 2)])
+    }
+
+    @Test func aFileKeepsItsIDWhenTheSearchIsDoneAgain() throws {
+        let a = try index("a", [("/keep/one.txt", "meridian")])
+        let b = try index("b", [("/keep/two.txt", "nothing yet")])
+        let sources: [CrossSearch.Source] = [.init(key: "A", name: "Alpha", db: a), .init(key: "B", name: "Beta", db: b)]
+        let before = try #require(try CrossSearch.search(typed: "meridian", in: sources).items.first)
+        // A better match turns up elsewhere, and goes first.
+        try b.save([FileRecord(path: "/keep/two.txt", name: "two.txt", kind: "Document", size: 1, modified: 2_000,
+                               added: 1_000, pages: 0, labels: "", tags: [], content: "meridian meridian meridian")])
+        let after = try CrossSearch.search(typed: "meridian", in: sources)
+        #expect(after.items.map(\.path) == ["/keep/two.txt", "/keep/one.txt"])
+        #expect(after.items[1].id == before.id)
+        #expect(after.items[0].id != before.id)
     }
 
     @Test func badSearchSyntaxIsStillReported() throws {

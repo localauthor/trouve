@@ -276,7 +276,9 @@ You can also combine words. **Operators are typed in CAPITALS**, so a lowercase 
 
 The index is stored in `~/Library/Application Support/Trouve/`.
 To start the index over, choose **Index ▸ Rebuild Index**. Don't delete the folder: it also holds
-your databases' watched folders, smart folders and saved searches, and your reading shelves.
+your databases' watched folders, smart folders and saved searches, and your reading shelves. If
+one of those files can't be read, Trouvé tells you, keeps it with “-unreadable” in its name and
+starts a new one; the index stays as it is.
 
 ### Permissions
 The first time you watch a folder inside Documents, Desktop or Downloads, macOS asks whether Trouvé may access it. Click **Allow**.
@@ -362,7 +364,7 @@ with their last page; picking a PDF opens it, at that page in PDF Expert or Prev
 | `Shortcuts.swift` | Keyboard shortcuts: the list of actions, their default keys, and the code that catches key presses |
 | `WindowState+Navigation.swift` | What each keyboard action does (moving through folders, folding, switching panes) |
 | `FileListView.swift` | Middle pane: table (rows can be dragged out), search box, status bar, rename sheet |
-| `TagEditor.swift` | Adding and removing Finder tags, and the Tags window |
+| `TagEditor.swift`, `TagChoices.swift` | Adding and removing Finder tags, and the Tags window |
 | `Reading.swift` | Reading shelves: placing files, the sidebar rows, the cover grid, remembering the last page |
 | `ReadingSettings.swift` | Settings ▸ Reading: adding, renaming (and retagging) and ordering shelves |
 | `BookOrbitClient.swift` | BookOrbit's API: lists, books, covers, and the fingerprint Readest opens a book by; the API key in the keychain |
@@ -388,6 +390,7 @@ with their last page; picking a PDF opens it, at that page in PDF Expert or Prev
 | `IndexDatabase.swift` | The SQLite full-text index (FTS5) |
 | `HighlightExport.swift` | A PDF's highlights and notes as Markdown or Org |
 | `PDFObjects.swift`, `PDFStructure.swift`, `PDFUpdate.swift` | A small PDF reader and the appending writer that saves highlights and notes, with its checks and backups |
+| `KeptFile.swift` | Reading Trouvé's own JSON files (settings, shelves), and setting aside one that can't be read |
 | `SQLiteConnection.swift` | Small helper for talking to SQLite |
 
 Other files: `Package.swift` (build settings), `Info.plist` (app name and permissions text), `build.sh` (makes the .app) and `release.sh` (makes the signed and notarized download, with `Trouve.entitlements`).

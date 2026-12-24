@@ -14,6 +14,7 @@ public struct DatabaseLibrary: Sendable {
         case exists(String)
         case isMain
         case missing(String)
+        case unreadableSettings(String)
         /// No database has that name; `available` are the names there are.
         case unknown(String, available: [String])
 
@@ -25,6 +26,8 @@ public struct DatabaseLibrary: Sendable {
             case .exists(let name): return "There is already a database called “\(name)”."
             case .isMain: return "The main database can't be deleted."
             case .missing(let name): return "The database “\(name)” isn't there any more."
+            case .unreadableSettings(let name):
+                return "The settings of “\(name)” can't be read. Open the database first, then rename it."
             case let .unknown(name, available):
                 return "No database is called “\(name)”. The databases are: \(available.joined(separator: ", "))."
             }
@@ -129,8 +132,12 @@ public struct DatabaseLibrary: Sendable {
         }
         let name = try checkedName(typed, renaming: location)
         var object: [String: Any] = [:]
-        if let data = try? Data(contentsOf: location.settingsURL),
-           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        if FileManager.default.fileExists(atPath: location.settingsURL.path) {
+            // Never written over if it can't be read: opening the database sets it aside.
+            guard let data = try? Data(contentsOf: location.settingsURL),
+                  let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw Problem.unreadableSettings(displayName(of: location))
+            }
             object = existing
         }
         object[Self.displayNameKey] = name

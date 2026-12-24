@@ -7,8 +7,9 @@ import Foundation
 /// (they depend on each index's word counts), but they're close enough to rank by. A file that
 /// is in several databases (the same path) is listed once, with all their names.
 ///
-/// Row ids are only unique within one index, so the merged results get new ids (1, 2, 3…);
-/// `origins` says where each one came from, for reading its excerpt later.
+/// Row ids are only unique within one index, so the merged results get ids of their own, one
+/// for each path (see `PathIDs`); `origins` says where each one came from, for reading its
+/// excerpt later.
 public enum CrossSearch {
     /// One database to search.
     public struct Source: @unchecked Sendable {
@@ -32,9 +33,9 @@ public enum CrossSearch {
     }
 
     public struct Result: Sendable {
-        /// Best match first; ids renumbered from 1.
+        /// Best match first; the ids are the paths' own (see `PathIDs`).
         public var items: [FileItem]
-        /// For each new id, where the file was found (first the database it matched best in).
+        /// For each of those ids, where the file was found (first the database it matched best in).
         public var origins: [Int64: [Origin]]
 
         public init(items: [FileItem] = [], origins: [Int64: [Origin]] = [:]) {
@@ -60,15 +61,33 @@ public enum CrossSearch {
         return merge(perSource.map { (key: $0.source.key, name: $0.source.name, hits: $0.hits) }, limit: limit)
     }
 
+    /// Merged results' ids. A path keeps its id while the app runs, so when a search is done
+    /// again (files change all the time), a selection or an open menu still means the same files.
+    /// They're far above any index's row ids: an id from one never stands for a file in the other.
+    private final class PathIDs: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ids: [String: Int64] = [:]
+
+        func id(for path: String) -> Int64 {
+            lock.lock()
+            defer { lock.unlock() }
+            if let id = ids[path] { return id }
+            let id = Int64(1) << 40 + Int64(ids.count)
+            ids[path] = id
+            return id
+        }
+    }
+    private static let pathIDs = PathIDs()
+
     /// Puts several databases' results in one list (see the type's description).
     static func merge(_ lists: [(key: String, name: String, hits: [(item: FileItem, score: Double?)])],
                       limit: Int) -> Result {
         let merged = merge(lists, limit: limit, id: \.id, path: \.path) { $0.modified > $1.modified }
         var items: [FileItem] = []
         var origins: [Int64: [Origin]] = [:]
-        for (offset, entry) in merged.enumerated() {
-            let id = Int64(offset + 1)
+        for entry in merged {
             let old = entry.item
+            let id = pathIDs.id(for: old.path)
             var item = FileItem(id: id, path: old.path, name: old.name, kind: old.kind, size: old.size,
                                 modified: old.modified, added: old.added, pages: old.pages, tags: old.tags)
             item.databases = entry.names

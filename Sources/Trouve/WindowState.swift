@@ -146,8 +146,11 @@ final class WindowState {
     @ObservationIgnored private var pendingReload: DispatchWorkItem?
     /// The folder: search walking the disk now, if any.
     @ObservationIgnored private var folderWalk: FolderWalk?
-    /// For results of an "All Databases" search: where each one came from (its ids are new).
+    /// For results of an "All Databases" search: where each one came from (they have ids of their own).
     @ObservationIgnored private var crossOrigins: [Int64: [CrossSearch.Origin]] = [:]
+    /// The file that was selected when a BookOrbit list covered the files, to select it again
+    /// when they're back.
+    @ObservationIgnored private var coveredPath: String?
     @ObservationIgnored private var sortBeforeSearch: [KeyPathComparator<FileItem>] = []
 
     init(session: DatabaseSession, preferences: AppPreferences) {
@@ -181,6 +184,7 @@ final class WindowState {
         searchText = ""
         scope = .all
         selection = []
+        coveredPath = nil
         fileHistory = FileHistory()   // its files are in the other database
         historyTarget = nil
         itemsByID = [:]
@@ -272,9 +276,10 @@ final class WindowState {
         return itemsByID[id]
     }
 
-    /// Replaces the items after a reload. If the selected file's own details changed (its text
-    /// has been read, say), the preview and details are told; excerpts and hits don't count.
-    private func setItems(_ new: [Int64: FileItem]) {
+    /// Replaces the items after a reload, or when you change tags. If the selected file's own
+    /// details changed (its text has been read, say), the preview and details are told; excerpts
+    /// and hits don't count.
+    func setItems(_ new: [Int64: FileItem]) {
         func plain(_ item: FileItem?) -> FileItem? {
             guard var item else { return nil }
             item.snippet = nil
@@ -515,8 +520,8 @@ final class WindowState {
                 if self.displayed != sorted { self.replaceDisplayed(with: sorted) }
                 if self.searchProblem != problem { self.searchProblem = problem }
                 if self.searchWasCut != wasCut { self.searchWasCut = wasCut }
-                // New ids each time: a selection can't be carried over.
-                if !self.selection.isEmpty { self.selection = [] }
+                let stillThere = self.selection.filter { byID[$0] != nil }
+                if stillThere != self.selection { self.selection = stillThere }
                 self.selectHistoryTarget(in: sorted)
                 self.loadCrossSnippets(for: sorted, words: text, generation: generation)
                 self.loadCrossHitCounts(for: sorted, words: text, generation: generation)
@@ -703,6 +708,19 @@ final class WindowState {
             sidebarSelection = [sidebarAnchor]
             return
         }
+        if selectedBookOrbitList != nil {
+            // The list covers the files. None may stay selected there: ⌘⌫, ↩, the File menu
+            // and so on would act on a file you can't see.
+            if !selection.isEmpty {
+                coveredPath = selectedItem?.path
+                selection = []
+            }
+        } else if let path = coveredPath {
+            coveredPath = nil
+            // (Unless Back is on its way to another file. If it isn't in the list shown next,
+            // `reload` drops it again.)
+            if historyTarget == nil, let item = displayed.first(where: { $0.path == path }) { selection = [item.id] }
+        }
         if !isSearching {
             switch sidebarAnchor {
             case .recentlyAdded:
@@ -722,6 +740,11 @@ final class WindowState {
     }
 
     private func selectionChanged() {
+        // Nor can one be selected while a BookOrbit list covers them (↓ in the search box, ⌃N).
+        if selectedBookOrbitList != nil && !selection.isEmpty {
+            selection = []
+            return
+        }
         noteVisit()
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible {
             QLPreviewPanel.shared().reloadData()

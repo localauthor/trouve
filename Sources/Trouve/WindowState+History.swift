@@ -89,7 +89,7 @@ extension WindowState {
         historyTarget = step.path
         historyTargetIsVisit = false
         pdfFind.placeToRestore = step.page.map { (path: step.path, page: $0) }
-        if let item = displayed.first(where: { $0.path == step.path }) {
+        if selectedBookOrbitList == nil, let item = displayed.first(where: { $0.path == step.path }) {
             selection = [item.id]
             return
         }

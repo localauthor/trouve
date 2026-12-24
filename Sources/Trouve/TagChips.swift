@@ -32,7 +32,7 @@ struct TagChips: View {
             .foregroundStyle(.secondary)
             .help("Add a tag (⌘T for the full list)")
             .popover(isPresented: $adding, arrowEdge: .bottom) {
-                TagAddPopover(itemID: item.id)
+                TagAddPopover(item: item)
                     .environment(state)
             }
         }
@@ -81,16 +81,14 @@ private struct TagChip: View {
 private struct TagAddPopover: View {
     @Environment(WindowState.self) private var state
     @Environment(\.dismiss) private var dismiss
-    let itemID: Int64
+    let item: FileItem
     @State private var text = ""
     @State private var known: [String] = []
     @State private var picked = -1          // index into suggestions; -1 = the typed text
     @FocusState private var focused: Bool
 
-    private var item: FileItem? { state.itemsByID[itemID] }
-
     private var suggestions: [String] {
-        let have = Set((item?.tags ?? []).map { $0.lowercased() })
+        let have = Set(item.tags.map { $0.lowercased() })
         let typed = DatabaseSession.cleanedTag(text)
         return Array(known.filter {
             !have.contains($0.lowercased()) && (typed.isEmpty || $0.localizedCaseInsensitiveContains(typed))
@@ -153,7 +151,6 @@ private struct TagAddPopover: View {
     }
 
     private func add(_ tag: String) {
-        guard let item else { return }
         state.applyTags([tag: true], to: [item])
         if !known.contains(tag) { known.append(tag) }
         text = ""

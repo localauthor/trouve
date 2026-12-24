@@ -30,7 +30,8 @@ struct ContentView: View {
                 } preview: {
                     PreviewPane()
                 }
-                // A BookOrbit list covers the files and preview (they stay, so coming back is quick).
+                // A BookOrbit list covers the files and preview (they stay, so coming back is quick;
+                // nothing is selected meanwhile: see `sidebarSelectionChanged`).
                 .opacity(state.selectedBookOrbitList == nil ? 1 : 0)
                 .allowsHitTesting(state.selectedBookOrbitList == nil)
                 if let list = state.selectedBookOrbitList {
