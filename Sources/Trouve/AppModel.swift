@@ -143,10 +143,12 @@ final class AppModel {
             do { session = try self.session(for: location) } catch { problem = couldNotOpen(location, error) }
         }
         let state = WindowState(session: session ?? mainSession(), preferences: preferences)
-        state.errorMessage = problem
         windows.append(state)
         state.start()
         if lastActiveWindow == nil { lastActiveWindow = state }
+        if let problem {
+            DispatchQueue.main.async { state.errorMessage = problem }   // once the window is there
+        }
         if let pending = pendingSearch {
             pendingSearch = nil
             DispatchQueue.main.async {

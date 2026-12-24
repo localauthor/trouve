@@ -177,23 +177,23 @@ struct PDFUpdateTests {
     }
 
     @Test func editingANoteDropsItsFormattedCopy() throws {
-        // Acrobat also keeps a note's text with formatting, in /RC, and shows that one.
+        // Acrobat also keeps a note's text with formatting, in /RC, and shows that one. (PDFKit
+        // doesn't write /RC, so it's put in the file by hand, in place of something as long.)
         let url = try classicPDF()
-        let document = try #require(PDFDocument(url: url))
-        let other = PDFAnnotation(bounds: try lines(document, "spleen", page: 1)[0], forType: .highlight, withProperties: nil)
-        other.contents = "old"
-        other.setValue("<body><p>old</p></body>", forAnnotationKey: PDFAnnotationKey(rawValue: "/RC"))
-        try #require(document.page(at: 1)).addAnnotation(other)
-        #expect(document.write(to: url))
-        func formatted() throws -> [PDFValue?] {
+        try PDFUpdate.apply(.addNote(page: 0, point: CGPoint(x: 300, y: 480), text: "old", author: "Grant", name: "note"), to: url)
+        var bytes = try Data(contentsOf: url)
+        let icon = try #require(bytes.range(of: Data("/Name /Comment".utf8), options: .backwards))
+        bytes.replaceSubrange(icon, with: Data("/RC (old text)".utf8))
+        try bytes.write(to: url)
+        func formatted() throws -> [PDFValue] {
             let structure = try PDFStructure(bytes: [UInt8](Data(contentsOf: url)))
-            return try structure.annotations(onPage: 1).map { try structure.object($0.number, $0.generation).dictionary?["RC"] }
+            return try structure.annotations(onPage: 0).compactMap { try structure.object($0.number, $0.generation).dictionary?["RC"] }
         }
-        try #require(try formatted().contains { $0 != nil })
-        let id = PDFMarkID(subtype: "Highlight", rect: try #require(try marks(url, page: 1).first).bounds, uniqueName: nil)
-        try PDFUpdate.apply(.setText(page: 1, mark: id, text: "new"), to: url)
-        #expect(try marks(url, page: 1).first?.contents == "new")
-        #expect(try formatted().allSatisfy { $0 == nil })
+        #expect(try formatted().count == 1)
+        let id = PDFMarkID(subtype: "Text", rect: try #require(try marks(url).first).bounds, uniqueName: "note")
+        try PDFUpdate.apply(.setText(page: 0, mark: id, text: "new"), to: url)
+        #expect(try marks(url).first?.contents == "new")
+        #expect(try formatted().isEmpty)
     }
 
     @Test func refusesEncryptedAndDamagedFiles() throws {

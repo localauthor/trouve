@@ -511,23 +511,25 @@ private final class ActionItem: NSMenuItem {
     @objc private func run() { handler() }
 }
 
-/// The text of a note while you type it. It's saved when the editor closes, however that
-/// happens, unless you cancelled.
+/// The text of a note while you type it. If you changed it, it's saved when the editor closes,
+/// however that happens, unless you cancelled.
 @MainActor @Observable
 private final class NoteDraft {
     var text: String
+    private let original: String
     /// Nil once the note is saved or given up.
     @ObservationIgnored private var save: ((String) -> Void)?
 
     init(text: String, save: @escaping (String) -> Void) {
         self.text = text
+        original = text
         self.save = save
     }
 
     func finish() {
         let save = save
         self.save = nil
-        save?(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if text != original { save?(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
     func discard() { save = nil }

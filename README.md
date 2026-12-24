@@ -158,7 +158,7 @@ to hand it to Readest.
 |---|---|
 | Go to a page | ⌥⌘G in the PDF preview, then a page number or the page's printed label (`xii`, `214`) |
 | Highlight | Select text in the preview, then ⌃U (Edit ▸ Highlight Selection; change it in System Settings ▸ Keyboard ▸ Keyboard Shortcuts ▸ App Shortcuts), or right-click ▸ **Highlight** (or **Highlight in** ▸ a colour: yellow, green, blue, pink) |
-| Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ saves |
+| Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ or a click elsewhere saves, Esc cancels |
 | Note on the page | Right-click ▸ **Add Note Here…**; click a note to read or change it |
 | Remove one | Right-click it ▸ **Remove Highlight** / **Remove Note** |
 | Copy them all | Edit ▸ **Copy Highlights and Notes**, or right-click files in the list, puts their highlights and notes on the clipboard, each with its page, as Markdown or Org (Settings ▸ General) |
