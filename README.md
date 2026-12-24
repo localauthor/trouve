@@ -271,7 +271,7 @@ You can also combine words. **Operators are typed in CAPITALS**, so a lowercase 
 - **Files over 100 MB:** listed by name, but their text isn't read. PDFs and EPUBs are always read, however big.
 - **Long documents:** only the first 50 million characters of each file are indexed (about 25,000 book pages).
 - **Files that are only online** (iCloud, Dropbox and the like): Trouvé doesn't download them to index them. They're found by name, folder path, tags and comment, and their text is read once they're downloaded. The preview has a **Download** button instead of downloading by itself; opening one, or Quick Look, downloads it too. If the download is removed later, the text stays searchable.
-- **PDFs without text** (scans) or with a password: listed, but their text can't be searched. The file's details say so. Text recognition (OCR) in another app makes a scan searchable.
+- **PDFs without text** (scans) or with a password: listed, but their text can't be searched. The file's details say so. Text recognition (OCR) in another app makes a scan searchable. To list them all, make a smart folder with the rule **PDF Text is missing** (**+** next to Smart Folders in the sidebar). It also finds scans where only a cover sheet or a notice has text, and a PDF leaves it once its text is there.
 - **Keeping up to date:** the index updates by itself when files change, and only changed files are read again. When the app starts, it catches up on anything that changed while it was closed.
 
 The index is stored in `~/Library/Application Support/Trouve/`.

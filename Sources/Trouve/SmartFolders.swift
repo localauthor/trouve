@@ -25,7 +25,7 @@ struct SmartFolder: Codable, Identifiable, Equatable {
 /// One rule of a smart folder.
 struct SmartRule: Codable, Identifiable, Equatable {
     enum Field: String, Codable, CaseIterable, Identifiable {
-        case kind, tags, added, modified, size, pages, name, folder
+        case kind, tags, added, modified, size, pages, name, folder, text
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -37,6 +37,7 @@ struct SmartRule: Codable, Identifiable, Equatable {
             case .pages: return "Pages"
             case .name: return "Name"
             case .folder: return "Folder"
+            case .text: return "PDF Text"
             }
         }
         /// The ways this field can be compared, first one is the default.
@@ -48,13 +49,14 @@ struct SmartRule: Codable, Identifiable, Equatable {
             case .size, .pages: return [.greater, .less]
             case .name: return [.contains, .notContains]
             case .folder: return [.inside, .notInside]
+            case .text: return [.missing]
             }
         }
     }
 
     enum Op: String, Codable, Identifiable {
         case `is`, isNot, include, exclude, inLast, thisYear, after, before, greater, less,
-             contains, notContains, inside, notInside
+             contains, notContains, inside, notInside, missing
         var id: String { rawValue }
         func title(for field: Field) -> String {
             switch self {
@@ -72,6 +74,7 @@ struct SmartRule: Codable, Identifiable, Equatable {
             case .notContains: return "doesn't contain"
             case .inside: return "is inside"
             case .notInside: return "isn't inside"
+            case .missing: return "is missing"
             }
         }
     }
@@ -137,6 +140,8 @@ struct SmartRule: Codable, Identifiable, Equatable {
             guard !text.isEmpty, let (condition, values) = IndexDatabase.pathCondition(column: "f.path", folders: [text]) else { return nil }
             return SQLFilter(condition: op == .inside ? condition : "NOT \(condition)",
                              values: values)
+        case (.text, _):
+            return IndexDatabase.textlessFilter
         default:
             return nil
         }
@@ -454,6 +459,8 @@ private struct RuleRow: View {
             choicePicker(kinds)
         case (.tags, _):
             choicePicker(tags)
+        case (.text, _):
+            Text("on most pages").foregroundStyle(.secondary)
         case (_, .thisYear):
             EmptyView()
         case (_, .inLast):

@@ -19,9 +19,9 @@ final class TemporaryIndex {
 }
 
 private func record(_ path: String, content: String = "", tags: [String] = [], modified: Double = 1_000,
-                    labels: String? = "") -> FileRecord {
+                    labels: String? = "", pages: Int = 0) -> FileRecord {
     FileRecord(path: path, name: (path as NSString).lastPathComponent, kind: "Document", size: 1,
-               modified: modified, added: modified, pages: 0, labels: labels, tags: tags, content: content)
+               modified: modified, added: modified, pages: pages, labels: labels, tags: tags, content: content)
 }
 
 @Suite struct IndexDatabaseTests {
@@ -61,7 +61,7 @@ private func record(_ path: String, content: String = "", tags: [String] = [], m
         try index.db.save([record("/c/walden.pdf", content: "simplify", tags: ["pond"])])
         #expect(try index.db.unreadPaths().isEmpty)
         #expect(try index.db.stamp(for: "/c/walden.pdf")?.modified == 1_000)
-        #expect(try index.db.textState(ofPath: "/c/walden.pdf") == TextState(unread: nil, hasText: true, modified: 1_000))
+        #expect(try index.db.textState(ofPath: "/c/walden.pdf") == TextState(unread: nil, hasText: true, mostlyMissing: true, modified: 1_000))
     }
 
     @Test func listedFirstThenFoundUnread() throws {
@@ -97,6 +97,67 @@ private func record(_ path: String, content: String = "", tags: [String] = [], m
         #expect(try index.db.textState(ofPath: "/c/scan.pdf")?.hasText == false)
         #expect(try index.db.textState(ofPath: "/c/book.pdf")?.hasText == true)
         #expect(try index.db.textState(ofPath: "/c/missing.pdf") == nil)
+    }
+
+    // MARK: PDFs without text (scans)
+
+    private let page = String(repeating: "Whenever it is a damp, drizzly November in my soul. ", count: 10)
+    private let notice = "This content downloaded from 128.97.27.21 on Mon, 14 Oct 2013\nAll use subject to JSTOR Terms and Conditions"
+
+    @Test func tellsScansFromText() {
+        func missing(_ pages: [String]) -> Bool { PageText.isMostlyMissing(in: pages.joined(separator: "\u{C}")) }
+        #expect(missing([""]))
+        #expect(missing(Array(repeating: "", count: 9)))
+        #expect(missing([page] + Array(repeating: notice, count: 9)))       // a cover sheet, then a scan
+        #expect(missing([page, page, page] + Array(repeating: "12", count: 7)))
+        #expect(!missing([page, page, page, page] + Array(repeating: "12", count: 6)))
+        #expect(!missing([page]))
+        #expect(!missing(Array(repeating: page + notice, count: 9)))        // text, and a notice
+        #expect(!missing(["", ""] + Array(repeating: page, count: 9)))
+        #expect(!missing([String(repeating: "Ž", count: 60)]))
+        #expect(missing([String(repeating: "Ž", count: 59)]))
+    }
+
+    private func textless(_ db: IndexDatabase) throws -> Set<String> {
+        Set(paths(try db.listFiles(inside: nil, filter: IndexDatabase.textlessFilter)))
+    }
+
+    @Test func listsPDFsWithoutText() throws {
+        let index = try TemporaryIndex()
+        try index.db.save([record("/c/scan.PDF", content: "\u{C}\u{C}"), record("/c/jstor.pdf", content: page + "\u{C}\u{C}\u{C}"),
+                           record("/c/book.pdf", content: page), record("/c/photo.jpg"), record("/c/new.pdf", labels: nil),
+                           unread("/c/cloud.pdf", .onlineOnly)])
+        #expect(try textless(index.db) == ["/c/scan.PDF", "/c/jstor.pdf"])
+        #expect(try index.db.textState(ofPath: "/c/jstor.pdf") == TextState(unread: nil, hasText: true, mostlyMissing: true, modified: 1_000))
+
+        // Text recognition adds the text: it leaves the list.
+        try index.db.save([record("/c/scan.PDF", content: page, modified: 2_000)])
+        #expect(try textless(index.db) == ["/c/jstor.pdf"])
+    }
+
+    @Test func findsScansInAnOlderIndex() throws {
+        let index = try TemporaryIndex()
+        try index.db.save([record("/c/scan.pdf", content: "\u{C}", pages: 2), record("/c/book.pdf", content: page, pages: 1),
+                           record("/c/cut.pdf", content: page, pages: 2), record("/c/broken.pdf"), record("/c/a.txt")])
+        index.db.close()
+        let old = try SQLiteConnection(path: index.fileURL.path)
+        try old.execute("ALTER TABLE files DROP COLUMN textless")
+        old.close()
+
+        let db = try IndexDatabase(fileURL: index.fileURL)
+        #expect(try textless(db).isEmpty)
+        #expect(try db.fillInTextless() == (done: 4, cutOff: 1))
+        #expect(try textless(db) == ["/c/scan.pdf", "/c/broken.pdf"])
+        #expect(try db.stamp(for: "/c/cut.pdf")?.modified != 1_000)   // read again by the next scan
+        #expect(try db.stamp(for: "/c/book.pdf")?.modified == 1_000)
+        #expect(try db.fillInTextless() == (done: 0, cutOff: 0))      // only once
+    }
+
+    @Test func textAfterANullCharacterIsKept() throws {
+        let index = try TemporaryIndex()
+        try index.db.save([record("/c/jstor.pdf", content: "cover\0\u{C}walden\0pond", pages: 2)])
+        #expect(paths(try index.db.search(typed: "walden pond ", inside: nil)) == ["/c/jstor.pdf"])
+        #expect(try index.db.fillInTextless() == (done: 0, cutOff: 0))
     }
 
     @Test func fileThatCannotBeOpened() throws {

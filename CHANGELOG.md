@@ -3,6 +3,11 @@
 What's new in each release. `release.sh` copies the section for the version you give it into
 the release's notes, so add that section (`## 0.4`, say) before releasing.
 
+## 0.4
+
+- Smart folders have a new rule, **PDF Text is missing**, that lists the PDFs to run through text recognition (OCR): those with no text, and scans where only a cover sheet or a notice has some. A PDF leaves the folder once its text is there. Details now says so for the second kind too.
+- Fixed: some PDFs, many of them from JSTOR, were searchable only up to a certain point, often just the cover sheet. Trouvé finds them and reads them again by itself, once.
+
 ## 0.3
 
 - BookOrbit can be turned off for a database (Settings ▸ BookOrbit): no sidebar section there, and no ebooks on its shelves or in its searches. Nothing is taken off a shelf.

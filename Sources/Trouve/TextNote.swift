@@ -11,7 +11,7 @@ struct TextNote: Equatable, Sendable {
     static func note(for url: URL, in db: IndexDatabase) -> TextNote? {
         // Not in this index (a result from another database): nothing is known about it.
         guard let state = try? db.textState(ofPath: url.path) else { return nil }
-        if state.hasText { return nil }
+        if state.hasText && !state.mostlyMissing { return nil }
         switch state.unread {
         case .onlineOnly:
             return TextNote(text: "Online only: text not searchable",
@@ -24,6 +24,10 @@ struct TextNote: Equatable, Sendable {
         }
         guard url.pathExtension.lowercased() == "pdf", isUpToDate(state, url),
               !FileContents.isOnlineOnly(url) else { return nil }
+        if state.hasText {
+            return TextNote(text: "Most pages have no searchable text (probably a scan)",
+                            help: "Only a few pages, such as a cover sheet, have text. Text recognition (OCR) in another app can add the rest.")
+        }
         guard let document = PDFDocument(url: url) else {
             return TextNote(text: "Not searchable: can't be opened as a PDF", help: "The file may be damaged.")
         }
