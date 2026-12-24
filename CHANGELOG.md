@@ -3,6 +3,14 @@
 What's new in each release. `release.sh` copies the section for the version you give it into
 the release's notes, so add that section (`## 0.4`, say) before releasing.
 
+## 0.4
+
+- With a BookOrbit list open, ⌘⌫, ↩, Space and the File menu no longer act on a file selected in the list behind it. The file is selected again when you go back.
+- The Tags window (⌘T) saves only the tags you change in it, so tags just added or removed in Finder stay that way.
+- Tags you add or remove show in the details at once, not only after you select the file again.
+- If Trouvé can't read a database's settings, your shelves or your shelved ebooks, it keeps the file under another name and tells you, instead of saving over it. The index is kept too.
+- A search in All Databases keeps the selected file and its preview when files change.
+
 ## 0.3
 
 - BookOrbit can be turned off for a database (Settings ▸ BookOrbit): no sidebar section there, and no ebooks on its shelves or in its searches. Nothing is taken off a shelf.

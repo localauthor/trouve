@@ -57,11 +57,12 @@ public struct EbookShelfFile: Codable, Equatable, Sendable {
             .appendingPathComponent("Trouve/bookorbit-shelf.json")
     }
 
-    public static func load(from url: URL = fileURL) -> EbookShelfFile {
-        guard let data = try? Data(contentsOf: url) else { return EbookShelfFile() }
+    /// The saved file, or an empty one if there's none yet, or it can't be read (the app then
+    /// sets it aside: see `KeptFile`).
+    public static func load(from url: URL = fileURL, setAside: ((URL, Error) -> Void)? = nil) -> EbookShelfFile {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode(EbookShelfFile.self, from: data)) ?? EbookShelfFile()
+        return KeptFile.load(url, setAside: setAside) { try decoder.decode(EbookShelfFile.self, from: $0) } ?? EbookShelfFile()
     }
 
     public func save(to url: URL = fileURL) throws {

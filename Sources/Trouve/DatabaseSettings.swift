@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import os
 import TrouveCore
 
@@ -32,6 +32,9 @@ struct DatabaseSettings: Codable, Equatable {
     var pdfPageBreaks = false
     /// Where the index last stood in macOS's history of file changes (see FolderWatcher.swift).
     var eventCheckpoint: EventCheckpoint?
+    /// The watched folders were lost with a settings.json that couldn't be read: until you add
+    /// folders again, the index keeps its files (see Indexer.scan).
+    var foldersLost = false
 
     init() {}
 
@@ -56,6 +59,7 @@ struct DatabaseSettings: Codable, Equatable {
         epubTextIndexed = try c.decodeIfPresent(Bool.self, forKey: .epubTextIndexed) ?? d.epubTextIndexed
         pdfPageBreaks = try c.decodeIfPresent(Bool.self, forKey: .pdfPageBreaks) ?? d.pdfPageBreaks
         eventCheckpoint = try c.decodeIfPresent(EventCheckpoint.self, forKey: .eventCheckpoint)
+        foldersLost = try c.decodeIfPresent(Bool.self, forKey: .foldersLost) ?? d.foldersLost
     }
 
     /// The settings Trouvé kept in UserDefaults before it had databases (used once, to make
@@ -94,20 +98,28 @@ struct DatabaseSettings: Codable, Equatable {
 /// and every change is written to disk at once, atomically.
 final class DatabaseSettingsStore: Sendable {
     let url: URL
+    /// Where a settings.json that couldn't be read is now (see `KeptFile`), to tell you about it.
+    let setAside: URL?
     private let state: OSAllocatedUnfairLock<DatabaseSettings>
     private static let log = Logger(subsystem: "local.trouve.app", category: "settings")
 
-    /// Loads settings.json (defaults if it's missing or unreadable).
+    /// Loads settings.json (defaults if it's missing). One that can't be read is set aside, and
+    /// the index is kept as it is.
     init(url: URL) {
         self.url = url
-        var settings = DatabaseSettings()
-        if let data = try? Data(contentsOf: url) {
-            do {
-                settings = try JSONDecoder().decode(DatabaseSettings.self, from: data)
-            } catch {
-                Self.log.error("Couldn't read \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            }
+        var aside: URL?
+        var settings = KeptFile.load(url, setAside: { file, error in
+            Self.log.error("Couldn't read \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            aside = file
+        }) { try JSONDecoder().decode(DatabaseSettings.self, from: $0) } ?? DatabaseSettings()
+        if aside != nil {
+            settings.foldersLost = true
+            // The index has had these: doing them again would forget or re-read its files.
+            settings.epubTextIndexed = true
+            settings.pdfPageBreaks = true
+            Self.write(settings, to: url)   // now, so that the next launch knows too
         }
+        setAside = aside
         state = OSAllocatedUnfairLock(initialState: settings)
     }
 
@@ -124,10 +136,36 @@ final class DatabaseSettingsStore: Sendable {
             change(&changed)
             guard changed != settings else { return }
             settings = changed
-            do {
-                try changed.encoded().write(to: url, options: .atomic)
-            } catch {
-                Self.log.error("Couldn't save \(self.url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            Self.write(changed, to: url)
+        }
+    }
+
+    private static func write(_ settings: DatabaseSettings, to url: URL) {
+        do {
+            try settings.encoded().write(to: url, options: .atomic)
+        } catch {
+            log.error("Couldn't save \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
+    }
+}
+
+/// Tells you that one of Trouvé's own files couldn't be read and was set aside (see `KeptFile`):
+/// `what` it is, and what that `means` for you.
+@MainActor
+func tellSetAside(_ file: URL, what: String, means: String) {
+    // From the run loop, once the app has launched: a modal alert inside other main-actor work
+    // would hold that up until it's closed.
+    RunLoop.main.perform {
+        MainActor.assumeIsolated {
+            let alert = NSAlert()
+            alert.messageText = "Trouvé couldn’t read \(what)"
+            alert.informativeText = "The file is damaged, or was made by a newer version of Trouvé. "
+                + "It’s kept as “\(file.lastPathComponent)”.\n\n\(means)"
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Show in Finder")
+            NSApp.activate()
+            if alert.runModal() == .alertSecondButtonReturn {
+                NSWorkspace.shared.activateFileViewerSelecting([file])
             }
         }
     }

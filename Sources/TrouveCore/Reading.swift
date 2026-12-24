@@ -117,11 +117,10 @@ public enum ShelfList {
             .appendingPathComponent("Trouve/shelves.json")
     }
 
-    /// The saved shelves, or the defaults if there are none yet.
-    public static func load(from url: URL = fileURL) -> [Shelf] {
-        guard let data = try? Data(contentsOf: url),
-              let shelves = try? JSONDecoder().decode([Shelf].self, from: data) else { return Shelf.defaults }
-        return shelves
+    /// The saved shelves, or the defaults if there are none yet, or they can't be read (the app
+    /// then sets the file aside: see `KeptFile`).
+    public static func load(from url: URL = fileURL, setAside: ((URL, Error) -> Void)? = nil) -> [Shelf] {
+        KeptFile.load(url, setAside: setAside) { try JSONDecoder().decode([Shelf].self, from: $0) } ?? Shelf.defaults
     }
 
     public static func save(_ shelves: [Shelf], to url: URL = fileURL) throws {
