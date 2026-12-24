@@ -352,6 +352,31 @@ the preview; `C-=`/`C--` (or with ⌘, or a pinch) zoom a PDF page, and `C-0` fi
 `M-x consult-trouve-shelf` asks for a shelf and lists its files (in the order you put them)
 with their last page; picking a PDF opens it, at that page in PDF Expert or Preview.
 
+## Asking Claude about your library
+
+With this connector you can ask a question in the [Claude desktop app](https://claude.com/download),
+and Claude looks for the answer in your files: it searches in several wordings, reads the pages that
+look promising, and answers with quotes and page numbers. Trouvé itself has no AI in it and works
+the same without this.
+
+1. Run `./build-connector.sh`. It makes `build/Trouve.mcpb`.
+2. Double-click that file, or drag it into the Claude app.
+3. Choose the folders Claude may search (you can change them later in Claude's settings, under
+   Extensions).
+
+Then ask, for example: “In my library, who reads Dickinson's volcano poems as being about geography?”
+
+- **Privacy:** the passages and pages Claude looks up are sent to Claude as part of your
+  conversation. Files outside the folders you chose can't be searched or read, and no other
+  database is used than the main one. Your files stay where they are and nothing is changed.
+- **Limits:** it searches by words, as Trouvé does, so it can miss things: “I found nothing” isn't
+  proof that nothing is there. Check quotes before you cite them. Scans without text can't be
+  searched (a smart folder with **PDF Text is missing** lists them).
+- After an update of Trouvé that changes the index or the search, make the file and install it again.
+
+The connector is `trouve-search --mcp FOLDER...`, a local server for the [Model Context
+Protocol](https://modelcontextprotocol.io), so other assistants that support it can use it too.
+
 ## The code (in `Sources/Trouve/`)
 
 | File | What it does |
@@ -388,12 +413,14 @@ with their last page; picking a PDF opens it, at that page in PDF Expert or Prev
 | `UpdateCheck.swift`, `Releases.swift` | Trouvé ▸ Check for Updates…: comparing this version with the newest release on GitHub |
 | `QueryParser.swift` | Turns what you type (OR, NOT, NEAR, "phrases", tag:…) into a database search |
 | `IndexDatabase.swift` | The SQLite full-text index (FTS5) |
+| `PassageFinder.swift` | Finds a search's words in a text and the passages around them (for `trouve-search` and the connector) |
+| `LibraryConnector.swift` | What Claude can do with your library: search it and read pages, only in the folders you chose |
 | `HighlightExport.swift` | A PDF's highlights and notes as Markdown or Org |
 | `PDFObjects.swift`, `PDFStructure.swift`, `PDFUpdate.swift` | A small PDF reader and the appending writer that saves highlights and notes, with its checks and backups |
 | `KeptFile.swift` | Reading Trouvé's own JSON files (settings, shelves), and setting aside one that can't be read |
 | `SQLiteConnection.swift` | Small helper for talking to SQLite |
 
-Other files: `Package.swift` (build settings), `Info.plist` (app name and permissions text), `build.sh` (makes the .app) and `release.sh` (makes the signed and notarized download, with `Trouve.entitlements`).
+Other files: `Package.swift` (build settings), `Info.plist` (app name and permissions text), `build.sh` (makes the .app), `release.sh` (makes the signed and notarized download, with `Trouve.entitlements`) and `build-connector.sh` (makes the connector for the Claude app, from `Connector/manifest.json`).
 
 ## License
 

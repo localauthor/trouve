@@ -753,6 +753,16 @@ public final class IndexDatabase: @unchecked Sendable {
         }
     }
 
+    /// One file, if it's inside `folders`.
+    public func hit(id: Int64, inside folders: [String]) throws -> SearchHit? {
+        guard let (condition, values) = Self.pathCondition(column: "f.path", folders: folders) else { return nil }
+        return try reader.query("SELECT f.path, f.kind, f.pages, \(labelsColumn) FROM files f WHERE f.id = ? AND \(condition)",
+                                [id] + values) { row in
+            SearchHit(id: id, path: row.string(0), kind: row.string(1), pages: row.int(2),
+                      labels: row.isNull(3) ? nil : row.string(3))
+        }.first
+    }
+
     /// The indexed text of one file ("" if there is none).
     public func content(of id: Int64) throws -> String {
         try reader.query("SELECT content FROM fts WHERE rowid = ?", [id]) { $0.string(0) }.first ?? ""

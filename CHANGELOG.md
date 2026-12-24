@@ -7,6 +7,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 
 - Smart folders have a new rule, **PDF Text is missing**, that lists the PDFs to run through text recognition (OCR): those with no text, and scans where only a cover sheet or a notice has some. A PDF leaves the folder once its text is there. Details now says so for the second kind too.
 - Fixed: some PDFs, many of them from JSTOR, were searchable only up to a certain point, often just the cover sheet. Trouvé finds them and reads them again by itself, once.
+- **Ask Claude about your library:** a connector for the Claude desktop app lets Claude search the folders you choose, read the pages it finds and answer with quotes and page numbers. It's separate from the app: `./build-connector.sh` makes it (see the README).
 - With a BookOrbit list open, ⌘⌫, ↩, Space and the File menu no longer act on a file selected in the list behind it. The file is selected again when you go back.
 - The Tags window (⌘T) saves only the tags you change in it, so tags just added or removed in Finder stay that way.
 - Tags you add or remove show in the details at once, not only after you select the file again.
