@@ -206,6 +206,10 @@ private struct CommentField: View {
             .onSubmit { save() }
             .onExitCommand { text = saved; focused = false }
             .onChange(of: focused) { if !focused { save() } }
+            // The keyboard doesn't leave the field first in these cases: the details go away, or
+            // Trouvé quits.
+            .onDisappear { save() }
+            .onAppear { state.saveComment = { save() } }
             .help("Finder's comment for this file (Get Info ▸ Comments). Search finds it too.")
             .task(id: item.path) {
                 save()   // what was typed for the file selected before
@@ -228,9 +232,10 @@ private struct CommentField: View {
         saved = comment
         text = comment
         let indexer = state.session.indexer
-        Task {
+        PendingSaves.shared.run {
             if let problem = await FinderComment.write(comment, to: file.url) {
-                state.errorMessage = "Couldn't save the comment: \(problem)"
+                let message = "Couldn't save the comment: \(problem)"
+                if AppModel.shared.isTerminating { PDFMarks.show(message) } else { state.errorMessage = message }
                 if shown?.path == file.path, saved == comment {
                     saved = previous
                     text = previous
@@ -331,7 +336,7 @@ private struct PDFKitView: NSViewRepresentable {
         context.coordinator.watch(view)
         view.documentReplaced = { [find] new in
             replaced(new)
-            find.scheduleFind(immediately: true)
+            find.documentReopened(new)
         }
         return view
     }
@@ -343,5 +348,9 @@ private struct PDFKitView: NSViewRepresentable {
             context.coordinator.show(document, session: session, find: find)   // at its last page
         }
         if find.pdfView !== view { find.pdfView = view }
+    }
+
+    static func dismantleNSView(_ view: TrouvePDFView, coordinator: PageTracker) {
+        view.marks.saveOpenNote()
     }
 }

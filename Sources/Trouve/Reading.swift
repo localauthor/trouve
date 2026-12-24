@@ -8,7 +8,7 @@ import TrouveCore
 // Reading shelves (Reading Now, Up next, Pile, Shelf, and any you add in Settings ▸ Reading).
 // A shelf is a Finder tag (see `Shelf` in TrouveCore), so a file tagged in Finder or Emacs
 // shows up on it too. What tags can't hold — each shelf's order and the last page seen in a
-// PDF — is kept in the index (`ReadingStore`).
+// PDF — is kept in a file beside the index (`ReadingStore`).
 
 /// The shelves, as set in Settings ▸ Reading: the same for every database, kept in
 /// shelves.json (see `ShelfList`) so trouve-search knows them too.
@@ -298,7 +298,9 @@ extension DatabaseSession {
         guard order != self.order(of: shelf) else { return }
         shelfOrders[shelf.id] = order.isEmpty ? nil : order
         let id = shelf.id
-        readingQueue.async { [reading] in try? reading?.setOrder(order, of: id) }
+        readingQueue.async { [reading] in
+            _ = loggingFailure("save a shelf's order") { try reading?.setOrder(order, of: id) }
+        }
     }
 
     func lastPage(of path: String) async -> LastPage? {
@@ -314,17 +316,21 @@ extension DatabaseSession {
 
     func rememberLastPage(_ page: LastPage, of path: String) {
         readingQueue.async { [reading] in
-            try? reading?.setLastPage(page, of: path)
+            _ = loggingFailure("save the last page") { try reading?.setLastPage(page, of: path) }
             DispatchQueue.main.async { [weak self] in self?.readingRevision += 1 }
         }
     }
 
-    /// Trouvé renamed or moved a file: its last page and places go with it.
+    /// Trouvé renamed or moved a file or folder: its last page and places go with it, and those
+    /// of everything in the folder.
     func fileMoved(from old: String, to new: String) {
-        for (id, order) in shelfOrders where order.contains(old) {
-            shelfOrders[id] = order.map { $0 == old ? new : $0 }
+        for (id, order) in shelfOrders {
+            let changed = order.map { path($0, afterMoving: old, to: new) }
+            if changed != order { shelfOrders[id] = changed }
         }
-        readingQueue.async { [reading] in try? reading?.move(from: old, to: new) }
+        readingQueue.async { [reading] in
+            _ = loggingFailure("move last pages and places") { try reading?.move(from: old, to: new) }
+        }
     }
 }
 

@@ -107,7 +107,7 @@ The build is signed only for this Mac. If you copy `Trouvé.app` to another Mac,
 | Add a Finder comment | Click **Comments** in the file's details, type, and press Return (or click away; Esc undoes). Trouvé saves it through Finder, so Get Info shows it too; the first time, macOS asks whether Trouvé may control Finder. The search box finds words in comments; `comment:` looks only there. |
 | Drag files to other apps | Drag files from the list into Finder, Mail, a document… |
 | Watch a folder by dragging | Drag folders from Finder onto the sidebar. (Files dropped on the sidebar are ignored.) |
-| Move files in | Drop files from Finder onto the file list to put them in the selected folder. As in Finder, files on the same disk are moved and files from another disk are copied; hold ⌥ to copy or ⌘ to move either way. ⌘Z undoes it. With no single folder selected, Trouvé asks which. |
+| Move files in | Drop files from Finder onto the file list to put them in the selected folder. As in Finder, files on the same disk are moved and files from another disk are copied; hold ⌥ to copy or ⌘ to move either way. ⌘Z undoes it. With no single folder selected, Trouvé asks which. Big copies run in the background; the status bar shows them. |
 | Search from any app | A quick search panel opens over whatever you're doing. Its key is off at first: pick one, such as ⌥Space, in **Settings ▸ General**. It's also in **Go ▸ Quick Search**. |
 | Search only some folders | Select the folder(s) in the sidebar, then choose **This Folder** (or **These Folders**) in the search box's menu. Or search first, then click a folder in the sidebar: the search moves there (All Files: back to all folders) until you clear it. |
 | Clear the search | Esc, or the ⓧ in the search box |
@@ -133,7 +133,7 @@ changes files in your watched folders: one dropped from elsewhere is left alone,
 | Put files on a shelf | Right-click ▸ **Reading** ▸ a shelf, or ⌃1, ⌃2… in shelf order (also in the **File** menu). Or drag them onto the shelf in the sidebar, or onto a shelf that's showing. The other shelves' tags come off. |
 | Take files off | Right-click ▸ **Reading** ▸ **Take Off Reading List** |
 | Covers or a list | The **Covers / List** switch in the toolbar while a shelf shows. Covers are the first page of a PDF (or an EPUB's cover); other files show their icon. |
-| Put a shelf in order | Drag covers (or rows in the list) before one another. The order is kept in the index; a file tagged elsewhere goes at the end until you move it. |
+| Put a shelf in order | Drag covers (or rows in the list) before one another. A file tagged elsewhere goes at the end until you move it. |
 | Add, rename or remove shelves | **Trouvé ▸ Settings… ▸ Reading**: each shelf's name and icon; drag to reorder. Renaming a shelf retags its files in your watched folders (after asking); removing one leaves its files' tags alone. Every database uses the same shelves. |
 | Go back to where you were | A PDF in the preview opens at the page you were on last time Trouvé showed it. Details shows **Last page** (p. 214 of 838 · 3 days ago), and covers show it too. Only Trouvé's preview counts (not PDF Expert), and while you search the preview follows the matches instead, without remembering their pages. |
 
@@ -158,7 +158,7 @@ to hand it to Readest.
 |---|---|
 | Go to a page | ⌥⌘G in the PDF preview, then a page number or the page's printed label (`xii`, `214`) |
 | Highlight | Select text in the preview, then ⌃U (Edit ▸ Highlight Selection; change it in System Settings ▸ Keyboard ▸ Keyboard Shortcuts ▸ App Shortcuts), or right-click ▸ **Highlight** (or **Highlight in** ▸ a colour: yellow, green, blue, pink) |
-| Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ saves |
+| Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ or a click elsewhere saves, Esc cancels |
 | Note on the page | Right-click ▸ **Add Note Here…**; click a note to read or change it |
 | Remove one | Right-click it ▸ **Remove Highlight** / **Remove Note** |
 | Copy them all | Edit ▸ **Copy Highlights and Notes**, or right-click files in the list, puts their highlights and notes on the clipboard, each with its page, as Markdown or Org (Settings ▸ General) |
@@ -172,8 +172,9 @@ days in `~/Library/Application Support/Trouve/Backups`. Encrypted, damaged, lock
 read-only PDFs aren't changed: the right-click menu says why. When another app saves the PDF,
 the preview reloads where you were.
 
-The last page and a shelf's order follow a file you rename or move in Trouvé, not one
-moved in Finder (its shelf tag goes with it, though).
+The last page and a shelf's order follow a file or folder you rename or move in Trouvé, not one
+moved in Finder (its shelf tag goes with it, though). A watched folder is the exception: rename
+or move it in Finder, and they follow.
 
 ### Databases
 
@@ -417,6 +418,7 @@ Protocol](https://modelcontextprotocol.io), so other assistants that support it 
 | `LibraryConnector.swift` | What Claude can do with your library: search it and read pages, only in the folders you chose |
 | `HighlightExport.swift` | A PDF's highlights and notes as Markdown or Org |
 | `PDFObjects.swift`, `PDFStructure.swift`, `PDFUpdate.swift` | A small PDF reader and the appending writer that saves highlights and notes, with its checks and backups |
+| `PendingSaves.swift` | Saves that quitting waits for (highlights, notes, comments) |
 | `KeptFile.swift` | Reading Trouvé's own JSON files (settings, shelves), and setting aside one that can't be read |
 | `SQLiteConnection.swift` | Small helper for talking to SQLite |
 

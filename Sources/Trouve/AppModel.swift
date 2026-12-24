@@ -51,7 +51,7 @@ final class AppModel {
         do {
             try DatabaseMigration.run { try DatabaseSettings.fromUserDefaults().encoded() }
         } catch {
-            fatalError("Trouvé could not set up its database: \(error.localizedDescription)")
+            Self.quit(because: "Trouvé can’t set up its database", error)
         }
         databases = library.all()
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
@@ -63,7 +63,7 @@ final class AppModel {
 
     /// Called once when the app has launched: opens Default, which stays open (see `sessions`).
     func start() {
-        _ = session(for: .standard)
+        _ = mainSession()
         // PDF backups older than 30 days go even if nothing is highlighted for a while.
         Task.detached(priority: .background) { PDFBackups().prune() }
     }
@@ -72,7 +72,7 @@ final class AppModel {
 
     /// The database quick search looks in: the one in the window used last, else Default.
     var quickSearchSession: DatabaseSession {
-        lastActiveWindow?.session ?? session(for: .standard)
+        lastActiveWindow?.session ?? mainSession()
     }
 
     /// Brings Trouvé forward showing `text` searched in All Folders, with `path` selected (its
@@ -137,10 +137,18 @@ final class AppModel {
     func openWindow(showing name: String) -> WindowState {
         Self.log.info("window opened: \(name, privacy: .public)")
         let location = existing(name).map { library.location(named: $0) } ?? .standard
-        let state = WindowState(session: session(for: location), preferences: preferences)
+        var problem: String?
+        var session: DatabaseSession?
+        if !location.isDefault {
+            do { session = try self.session(for: location) } catch { problem = couldNotOpen(location, error) }
+        }
+        let state = WindowState(session: session ?? mainSession(), preferences: preferences)
         windows.append(state)
         state.start()
         if lastActiveWindow == nil { lastActiveWindow = state }
+        if let problem {
+            DispatchQueue.main.async { state.errorMessage = problem }   // once the window is there
+        }
         if let pending = pendingSearch {
             pendingSearch = nil
             DispatchQueue.main.async {
@@ -172,12 +180,49 @@ final class AppModel {
     }
 
     /// The database window shows (or is shown by) `location`, opened if it isn't yet.
-    private func session(for location: DatabaseLocation) -> DatabaseSession {
+    private func session(for location: DatabaseLocation) throws -> DatabaseSession {
         if let open = sessions.first(where: { $0.location == location }) { return open }
-        let opened = DatabaseSession(location: location)
+        let opened = try DatabaseSession(location: location)
         sessions.append(opened)
         opened.start()
         return opened
+    }
+
+    /// The main database, which Trouvé can't do without.
+    private func mainSession() -> DatabaseSession {
+        do {
+            return try session(for: .standard)
+        } catch {
+            Self.quit(because: "Trouvé can’t open its index", error)
+        }
+    }
+
+    private func couldNotOpen(_ location: DatabaseLocation, _ error: Error) -> String {
+        "Couldn't open the database “\(library.displayName(of: location))”: \(error.localizedDescription)"
+    }
+
+    /// Says why Trouvé can't start, and quits.
+    private static func quit(because problem: String, _ error: Error) -> Never {
+        log.fault("\(problem, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = problem
+        alert.informativeText = "\(error.localizedDescription)\n\nThis can happen when the disk is full, or when Trouvé "
+            + "isn’t allowed to write to \(IndexDatabase.folderURL.path). Your files haven’t been changed."
+        alert.addButton(withTitle: "Quit")
+        NSApplication.shared.activate()
+        alert.runModal()
+        exit(EXIT_FAILURE)
+    }
+
+    /// Saves the notes and comments being typed, before quitting. (Saves already under way are
+    /// waited for: see `PendingSaves`.)
+    func saveEdits() {
+        for window in windows {
+            window.saveComment?()
+            (window.pdfFind.pdfView as? TrouvePDFView)?.marks.saveOpenNote()
+        }
+        for session in sessions { session.readingQueue.sync {} }   // last pages and shelves' order
     }
 
     /// Closes every database no window shows (closed databases don't index), except Default.
@@ -216,9 +261,13 @@ final class AppModel {
     /// Shows this database in the window, in place of the one it showed.
     func show(_ location: DatabaseLocation, in window: WindowState) {
         guard location != window.session.location, !beingDeleted.contains(location.name) else { return }
-        let old = window.session
-        old.removeObserver(window)
-        window.show(session(for: location))
+        let new: DatabaseSession
+        do { new = try session(for: location) } catch {
+            window.errorMessage = couldNotOpen(location, error)
+            return
+        }
+        window.session.removeObserver(window)
+        window.show(new)
         closeUnusedSessions()
         rememberLastUsed(location)
         saveOpenWindows()

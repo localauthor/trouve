@@ -35,10 +35,18 @@ final class PDFFindModel: NSObject, ObservableObject, PreviewFind {
     var placeToRestore: (path: String, page: Int)?
     /// This find is for a PDF being returned to: it doesn't move the view.
     private var keepingPlace = false
+    /// The PDF was just opened again (see `documentReopened`), and the match shown before that.
+    private var reopened: (document: PDFDocument, match: Int?)?
+    /// Which match to be at once this find is done, without moving there.
+    private var matchToResume: Int?
 
     private var matches: [PDFSelection] = []
     private var nearTask: Task<Void, Never>?
     private var jumpedToFirst = false
+    /// You went to another match during this find, so it doesn't move the view any more.
+    private var stepped = false
+    /// Where jumping to the first match left the view: if it's elsewhere later, you moved it.
+    private var spotAfterJump: PDFJumps.Spot?
     private weak var searchedDocument: PDFDocument?
     private var pending: DispatchWorkItem?
 
@@ -57,6 +65,7 @@ final class PDFFindModel: NSObject, ObservableObject, PreviewFind {
 
     private func step(by offset: Int) {
         guard !matches.isEmpty else { return }
+        stepped = true
         let start = currentIndex ?? (offset > 0 ? -1 : 0)
         let index = (start + offset + matches.count) % matches.count
         // A step to another match is a jump you can go back from (see PDFJumps.swift).
@@ -75,7 +84,32 @@ final class PDFFindModel: NSObject, ObservableObject, PreviewFind {
         view.go(to: match)
     }
 
+    /// Goes to the first match by itself, not because you asked.
+    private func jumpToFirst() {
+        jumpedToFirst = true
+        show(0)
+        spotAfterJump = nil
+        // PDFKit may only finish moving after this run loop pass.
+        DispatchQueue.main.async { [weak self] in
+            self?.spotAfterJump = (self?.pdfView as? TrouvePDFView)?.spot()
+        }
+    }
+
+    /// Whether you've gone to another match, or scrolled away, since `jumpToFirst`.
+    private var movedSinceJump: Bool {
+        if stepped { return true }
+        guard let spotAfterJump, let spot = (pdfView as? TrouvePDFView)?.spot() else { return false }
+        return spot.isFar(from: spotAfterJump)
+    }
+
     // MARK: - Finding
+
+    /// The PDF shown was opened again, because another app saved it: finds the words in the new
+    /// version, and leaves the view where it is.
+    func documentReopened(_ document: PDFDocument) {
+        reopened = (document, currentIndex)
+        scheduleFind(immediately: true)
+    }
 
     /// Starts a new find a moment later, so typing doesn't restart it on every key.
     func scheduleFind(immediately: Bool = false) {
@@ -94,7 +128,10 @@ final class PDFFindModel: NSObject, ObservableObject, PreviewFind {
         currentIndex = nil
         matchCount = 0
         jumpedToFirst = false
+        stepped = false
+        spotAfterJump = nil
         keepingPlace = false
+        matchToResume = nil
         pdfView?.highlightedSelections = nil
         pdfView?.clearSelection()
 
@@ -105,6 +142,11 @@ final class PDFFindModel: NSObject, ObservableObject, PreviewFind {
             placeToRestore = nil
             keepingPlace = true
         }
+        if let reopened, reopened.document === pdfView?.document {
+            keepingPlace = true
+            matchToResume = reopened.match
+        }
+        reopened = nil
         guard let document = pdfView?.document, !terms.isEmpty else {
             isFinding = false
             searchedDocument = nil
@@ -122,6 +164,12 @@ final class PDFFindModel: NSObject, ObservableObject, PreviewFind {
         document.beginFindStrings(terms, withOptions: [.caseInsensitive, .diacriticInsensitive])
     }
 
+
+    /// After the PDF was opened again: › goes on from the match you were at.
+    private func resumeMatch() {
+        if currentIndex == nil, let index = matchToResume, matches.indices.contains(index) { currentIndex = index }
+        matchToResume = nil
+    }
 
     /// NEAR searches: PDFKit can only find single strings, so each page's text is searched
     /// for the places where the NEAR words are close (and for the other search words).
@@ -143,10 +191,7 @@ final class PDFFindModel: NSObject, ObservableObject, PreviewFind {
                         self.matches.append(selection)
                     }
                     self.matchCount = self.matches.count
-                    if !self.jumpedToFirst && !self.matches.isEmpty {
-                        self.jumpedToFirst = true
-                        self.show(0)
-                    }
+                    if !self.jumpedToFirst && !self.matches.isEmpty { self.jumpToFirst() }
                 }
                 if index % 10 == 9 { self.pdfView?.highlightedSelections = self.matches }
                 await Task.yield()
@@ -154,6 +199,7 @@ final class PDFFindModel: NSObject, ObservableObject, PreviewFind {
             guard !Task.isCancelled, let self else { return }
             self.pdfView?.highlightedSelections = self.matches
             self.isFinding = false
+            self.resumeMatch()
         }
     }
 }
@@ -165,11 +211,7 @@ extension PDFFindModel: @preconcurrency PDFDocumentDelegate {
         instance.color = NSColor.systemYellow.withAlphaComponent(0.5)
         matches.append(instance)
         matchCount = matches.count
-        if !jumpedToFirst {
-            // Jump to the first match as soon as it's found.
-            jumpedToFirst = true
-            show(0)
-        }
+        if !jumpedToFirst { jumpToFirst() }   // as soon as it's found
         if matches.count <= 50 || matches.count % 50 == 0 {
             pdfView?.highlightedSelections = matches
         }
@@ -195,6 +237,8 @@ extension PDFFindModel: @preconcurrency PDFDocumentDelegate {
         if let shown, let index = matches.firstIndex(where: { $0 === shown }) {
             currentIndex = index
         }
-        if terms.count > 1 && !keepingPlace { show(0) }   // the real first match, now that they're in order
+        // The real first match, now that they're in order, unless you're already reading elsewhere.
+        if terms.count > 1 && !keepingPlace && !movedSinceJump { show(0) }
+        resumeMatch()
     }
 }

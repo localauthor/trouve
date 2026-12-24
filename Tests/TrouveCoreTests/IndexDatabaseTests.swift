@@ -538,4 +538,44 @@ private func record(_ path: String, content: String = "", tags: [String] = [], m
         #expect(try paths(index.db.search(typed: "word7", inside: nil)) == ["/docs/7.txt"])
         #expect(try index.db.search(typed: "shared", inside: nil).count == 20)
     }
+
+    // MARK: Hit counts
+
+    @Test func countsHits() throws {
+        let index = try TemporaryIndex()
+        try index.db.save([record("/d/one.txt", content: "the white whale, the White Whale and a whaler"),
+                           record("/d/two.txt", content: "a whale that is not white"),
+                           record("/d/whale.txt", content: "nothing here")])
+        let ids = Dictionary(uniqueKeysWithValues: try index.db.listFiles(inside: nil).map { ($0.name, $0.id) })
+        let one = try #require(ids["one.txt"]), two = try #require(ids["two.txt"])
+        let all = Set(ids.values)
+        #expect(index.db.hitCounts(for: all, typed: "whale ") == [one: 2, two: 1])
+        #expect(index.db.hitCounts(for: all, typed: "whal") == [one: 3, two: 1])   // still being typed
+        #expect(index.db.hitCounts(for: all, typed: "\"white whale\"") == [one: 2])
+        #expect(index.db.hitCounts(for: [two], typed: "whale ") == [two: 1])
+        #expect(try IndexDatabase(readOnlyAt: index.fileURL).hitCounts(for: all, typed: "whale ") == [one: 2, two: 1])
+        #expect(index.db.hitCounts(for: all, typed: "whale ", shouldStop: { true }).isEmpty)
+        // New files count too, and a closed index has no counts.
+        try index.db.save([record("/d/three.txt", content: "whale")])
+        #expect(index.db.hitCounts(for: Set(try index.db.listFiles(inside: nil).map(\.id)), typed: "whale ").count == 3)
+        index.db.close()
+        #expect(index.db.hitCounts(for: all, typed: "whale ").isEmpty)
+    }
+
+    @Test func searchingDoesNotWaitForCounting() throws {
+        let index = try TemporaryIndex()
+        let db = index.db
+        try db.save([record("/d/one.txt", content: "whale")])
+        let ids = Set(try db.listFiles(inside: nil).map(\.id))
+        let counting = DispatchSemaphore(value: 0), goOn = DispatchSemaphore(value: 0), searched = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            _ = db.hitCounts(for: ids, typed: "whale ", shouldStop: { counting.signal(); goOn.wait(); return true })
+        }
+        counting.wait()   // in the middle of a count
+        DispatchQueue.global().async {
+            if (try? db.search(typed: "whale ", inside: nil))?.count == 1 { searched.signal() }
+        }
+        #expect(searched.wait(timeout: .now() + 5) == .success)
+        goOn.signal()
+    }
 }
