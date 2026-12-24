@@ -51,7 +51,9 @@ extension WindowState {
                 guard let tags = updated[item.path] else { return item }
                 return item.withTags(tags)
             }
-            for (id, item) in itemsByID { if let tags = updated[item.path] { itemsByID[id] = item.withTags(tags) } }
+            var byID = itemsByID
+            for (id, item) in itemsByID { if let tags = updated[item.path] { byID[id] = item.withTags(tags) } }
+            setItems(byID)   // the details show the selected file's
         }
         if !failed.isEmpty {
             let names = failed.prefix(5).map { "“\($0)”" }.joined(separator: ", ")

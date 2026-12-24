@@ -276,9 +276,10 @@ final class WindowState {
         return itemsByID[id]
     }
 
-    /// Replaces the items after a reload. If the selected file's own details changed (its text
-    /// has been read, say), the preview and details are told; excerpts and hits don't count.
-    private func setItems(_ new: [Int64: FileItem]) {
+    /// Replaces the items after a reload, or when you change tags. If the selected file's own
+    /// details changed (its text has been read, say), the preview and details are told; excerpts
+    /// and hits don't count.
+    func setItems(_ new: [Int64: FileItem]) {
         func plain(_ item: FileItem?) -> FileItem? {
             guard var item else { return nil }
             item.snippet = nil
