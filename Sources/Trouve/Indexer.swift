@@ -389,6 +389,8 @@ final class Indexer: @unchecked Sendable {
     private func scan(_ folders: [String], everything: Bool) {
         report(Progress(done: 0, total: 0))
         defer { report(nil) }
+        // Which folders are watched isn't known: that doesn't make every file gone.
+        if everything && settings.current.foldersLost { return }
 
         // 1. What does the index know right now?
         var known: [String: FileStamp] = [:]

@@ -17,7 +17,11 @@ final class ShelfSettings {
     static let shared = ShelfSettings()
     static let changed = Notification.Name("TrouveShelvesChanged")
 
-    var shelves: [Shelf] = ShelfList.load() {
+    var shelves: [Shelf] = ShelfList.load(setAside: { file, _ in
+        tellSetAside(file, what: "your shelves",
+                     means: "Trouvé started with the shelves it comes with. Files keep their tags, so a shelf "
+                        + "you add again with the same name has its files.")
+    }) {
         didSet {
             guard shelves != oldValue else { return }
             _ = loggingFailure("save the shelves") { try ShelfList.save(shelves) }

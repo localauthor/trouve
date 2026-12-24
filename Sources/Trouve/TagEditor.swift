@@ -119,8 +119,7 @@ struct TagEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     let edit: TagEdit
 
-    /// nil = leave as it is (mixed), true = on for all, false = off for all
-    @State private var choices: [String: Bool?] = [:]
+    @State private var choices = TagChoices()
     @State private var allTags: [String] = []
     @State private var newTag = ""
     @State private var filter = ""
@@ -145,7 +144,7 @@ struct TagEditorSheet: View {
             } else {
                 List {
                     ForEach(visibleTags, id: \.self) { tag in
-                        TagCheckbox(tag: tag, state: choices[tag] ?? false) { toggle(tag) }
+                        TagCheckbox(tag: tag, state: choices[tag]) { choices.toggle(tag) }
                     }
                 }
                 .listStyle(.bordered(alternatesRowBackgrounds: false))
@@ -171,18 +170,17 @@ struct TagEditorSheet: View {
     private var visibleTags: [String] {
         let typed = cleaned(newTag)
         guard !typed.isEmpty else { return allTags }
-        return allTags.filter { $0.localizedCaseInsensitiveContains(typed) || (choices[$0] ?? false) != false }
+        return allTags.filter { $0.localizedCaseInsensitiveContains(typed) || choices[$0] != false }
     }
 
     private func load() {
         let counts = Dictionary(edit.items.flatMap(\.tags).map { ($0, 1) }, uniquingKeysWith: +)
         var tags = Set(state.session.knownTags())
         tags.formUnion(counts.keys)
-        for tag in tags {
+        choices = TagChoices(Dictionary(uniqueKeysWithValues: tags.map { tag -> (String, Bool?) in
             let count = counts[tag] ?? 0
-            let choice: Bool? = count == 0 ? false : (count == edit.items.count ? true : nil)
-            choices.updateValue(choice, forKey: tag)   // (plain "=" with nil would remove the entry)
-        }
+            return (tag, count == 0 ? false : (count == edit.items.count ? true : nil))
+        }))
         // Ticked tags first, then mixed, then the rest. The order is set here only,
         // so rows don't move while you click them.
         func rank(_ tag: String) -> Int {
@@ -198,12 +196,6 @@ struct TagEditorSheet: View {
         newTagFocused = true
     }
 
-    private func toggle(_ tag: String) {
-        // mixed → on → off → on …
-        let current = choices[tag] ?? false
-        choices.updateValue(current == true ? false : true, forKey: tag)
-    }
-
     private func addNewTag() {
         let tag = cleaned(newTag)
         guard !tag.isEmpty else {
@@ -214,22 +206,18 @@ struct TagEditorSheet: View {
         let existing = allTags.first { $0.caseInsensitiveCompare(tag) == .orderedSame }
         let name = existing ?? tag
         // A tag you type moves to the top, so you can see it's ticked.
-        if (choices[name] ?? false) != true {
+        if choices[name] != true {
             allTags.removeAll { $0 == name }
             allTags.insert(name, at: 0)
         }
-        choices.updateValue(true, forKey: name)
+        choices.turnOn(name)
         newTag = ""
     }
 
     private func save() {
-        // Only tags whose box you clicked change; mixed ones stay as they are on each file.
-        var changes: [String: Bool] = [:]
-        for (tag, choice) in choices {
-            if let on = choice { changes[tag] = on }
-        }
+        // Only the tags you changed; the others stay as they are on each file.
         dismiss()
-        state.applyTags(changes, to: edit.items)
+        state.applyTags(choices.changes, to: edit.items)
     }
 
     private func cleaned(_ text: String) -> String { DatabaseSession.cleanedTag(text) }

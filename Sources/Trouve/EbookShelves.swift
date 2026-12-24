@@ -14,7 +14,11 @@ final class EbookShelves {
     static let shared = EbookShelves()
     static let changed = Notification.Name("TrouveEbookShelvesChanged")
 
-    private(set) var file = EbookShelfFile.load()
+    private(set) var file = EbookShelfFile.load(setAside: { file, _ in
+        tellSetAside(file, what: "which ebooks are on your shelves",
+                     means: "The ebooks are off their shelves, and no shelf is linked to a BookOrbit collection. "
+                        + "Nothing changed in BookOrbit.")
+    })
     /// Every book of the BookOrbit libraries as last fetched (see `BookCatalog`).
     private(set) var catalog = BookCatalog.load()
     /// Why the last push to BookOrbit failed (a read-only key, say).

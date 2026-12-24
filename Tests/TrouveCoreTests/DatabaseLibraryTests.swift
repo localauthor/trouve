@@ -72,6 +72,14 @@ struct DatabaseLibraryTests {
         #expect(names() == ["ARCHIVE"])
     }
 
+    @Test func renameNeverWritesOverSettingsItCannotRead() throws {
+        let made = try library.create(named: "Test")
+        let damaged = Data(#"{"displayName":"Test","watchedFolders":[{"#.utf8)
+        try damaged.write(to: made.settingsURL)
+        #expect(throws: DatabaseLibrary.Problem.unreadableSettings("Test")) { try library.rename(made, to: "Archive") }
+        #expect(try Data(contentsOf: made.settingsURL) == damaged)
+    }
+
     @Test func theMainDatabaseCanBeRenamedAndStaysMain() throws {
         let main = try library.create(named: "Default")
         _ = try library.create(named: "Teaching")
