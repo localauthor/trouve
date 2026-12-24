@@ -277,7 +277,8 @@ final class EbookShelves {
     /// another collection meanwhile: then this stops, and the sync that asked for follows.
     private func sync(_ shelf: Shelf, from start: ShelfSyncStart, using api: BookOrbitClient) async {
         let books: [BookOrbitBook]
-        do { books = try await api.books(in: .init(kind: .collection, number: start.collection)) } catch {
+        // The whole collection, or nothing: a book that's missing from it comes off the shelf.
+        do { books = try await api.books(in: .init(kind: .collection, number: start.collection), wholeOnly: true) } catch {
             problem = "Couldn't read the BookOrbit collection: \(error.localizedDescription)"
             return
         }

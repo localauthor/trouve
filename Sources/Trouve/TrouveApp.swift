@@ -237,10 +237,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UNUserNotificationCenter.current().delegate = self   // see IndexCompaction.announce
     }
 
-    /// The windows close one by one as the app quits: they're still the ones to reopen.
+    /// Saves what's being typed, and quits once every save is done.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard FileTransfers.shared.mayQuit() else { return .terminateCancel }
+        // The windows close one by one as the app quits: they're still the ones to reopen.
         model.isTerminating = true
-        return .terminateNow
+        model.saveEdits()
+        guard !PendingSaves.shared.isEmpty else { return .terminateNow }
+        Task {
+            await PendingSaves.shared.finish()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     /// Closing the last window keeps Trouvé running in the Dock, like Mail or Notes, and

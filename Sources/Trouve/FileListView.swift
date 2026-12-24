@@ -495,6 +495,10 @@ private struct StatusBar: View {
                 ProgressView().controlSize(.small)
                 Text("Compacting the index…")
             }
+            if let transfer = FileTransfers.shared.status {
+                ProgressView().controlSize(.small)
+                Text(transfer).lineLimit(1).truncationMode(.middle)
+            }
             Spacer()
             if let problem = status.problem {
                 Label(problem, systemImage: "exclamationmark.triangle")

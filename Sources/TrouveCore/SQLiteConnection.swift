@@ -65,21 +65,29 @@ public final class SQLiteConnection {
 
     /// Runs a SELECT and turns every row into a value with `makeValue`.
     public func query<T>(_ sql: String, _ arguments: [Any?] = [], makeValue: (Row) -> T) throws -> [T] {
+        var rows: [T] = []
+        try forEach(sql, arguments) { row in
+            rows.append(makeValue(row))
+            return true
+        }
+        return rows
+    }
+
+    /// Runs a SELECT and hands `body` one row at a time, until there are no more or it returns false.
+    public func forEach(_ sql: String, _ arguments: [Any?] = [], _ body: (Row) throws -> Bool) throws {
         lock.lock(); defer { lock.unlock() }
         let statement = try prepare(sql, arguments)
         defer { sqlite3_finalize(statement) }
-        var rows: [T] = []
         while true {
             let result = sqlite3_step(statement)
             if result == SQLITE_ROW {
-                rows.append(makeValue(Row(statement: statement)))
+                guard try body(Row(statement: statement)) else { return }
             } else if result == SQLITE_DONE {
-                break
+                return
             } else {
                 throw lastError()
             }
         }
-        return rows
     }
 
     /// Runs `body` as one transaction: either all of its changes are saved, or none.

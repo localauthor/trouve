@@ -21,6 +21,8 @@ final class FolderWatcher: @unchecked Sendable {
         /// macOS lost track (its history was cut short, or a watched folder itself was moved
         /// or replaced): only looking through every watched folder is sure to catch up.
         var lostTrack = false
+        /// A watched folder itself (or one above it) was moved, renamed, deleted or replaced.
+        var watchedFolderMoved = false
         /// The batch's place in macOS's history: its newest change.
         var newest: FSEventStreamEventId = 0
     }
@@ -78,7 +80,9 @@ final class FolderWatcher: @unchecked Sendable {
             watcher.deliver(count: count, paths: paths, flags: flags, ids: ids)
         }
 
-        let createFlags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents)
+        // WatchRoot: also say when a watched folder itself is moved or renamed.
+        let createFlags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents
+                                                   | kFSEventStreamCreateFlagWatchRoot)
         guard let newStream = FSEventStreamCreate(kCFAllocatorDefault, callback, &context,
                                                   folders as CFArray,
                                                   since,
@@ -109,8 +113,10 @@ final class FolderWatcher: @unchecked Sendable {
             changes.newest = max(changes.newest, ids[index])
             // "That's all the history": a marker, not a change.
             if flag & kFSEventStreamEventFlagHistoryDone != 0 { continue }
-            if flag & (kFSEventStreamEventFlagEventIdsWrapped | kFSEventStreamEventFlagRootChanged) != 0 {
+            if flag & kFSEventStreamEventFlagEventIdsWrapped != 0 { changes.lostTrack = true }
+            if flag & kFSEventStreamEventFlagRootChanged != 0 {
                 changes.lostTrack = true
+                changes.watchedFolderMoved = true
             }
             // A folder was created/renamed, or macOS says "too much happened, look again".
             let mustScan = flag & kFSEventStreamEventFlagMustScanSubDirs != 0

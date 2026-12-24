@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Grant Rosson
 ;; SPDX-License-Identifier: GPL-3.0-only
 ;; Package-Requires: ((emacs "28.1") (consult "2.0"))
-;; Version: 0.6
+;; Version: 0.7
 
 ;;; Commentary:
 
@@ -408,23 +408,38 @@ DATABASES are as in `consult-trouve--title'."
 ;;;; Opening a result
 
 (defconst consult-trouve--goto-page-script "
+property theApp : \"\"
+
+on isFront()
+  try
+    tell application \"System Events\" to return frontmost of application process theApp
+  end try
+  return false
+end isFront
+
+-- Keystrokes go to whatever app is in front: stop if that isn't the PDF app (any more).
+on checkFront()
+  tell application \"System Events\" to set inFront to frontmost of application process theApp
+  if not inFront then error theApp & \" isn't in front\"
+end checkFront
+
 on run argv
   set thePage to item 1 of argv
   set theName to item 2 of argv
+  set theApp to item 3 of argv
   set theTerm to item 4 of argv
-  tell application (item 3 of argv) to activate
+  tell application theApp to activate
+  -- Wait (up to 10 s) until the app is in front,
+  repeat 50 times
+    if isFront() then exit repeat
+    delay 0.2
+  end repeat
+  checkFront()
   tell application \"System Events\"
-    -- Wait (up to 10 s) until the app is in front,
-    repeat 50 times
-      try
-        if frontmost of application process (item 3 of argv) then exit repeat
-      end try
-      delay 0.2
-    end repeat
     -- then (up to 3 s) for the file's window, if its title has the file name.
     repeat 15 times
       try
-        if name of front window of application process (item 3 of argv) contains theName then exit repeat
+        if name of front window of application process theApp contains theName then exit repeat
       end try
       delay 0.2
     end repeat
@@ -432,15 +447,19 @@ on run argv
     -- Go to the page first, then put the word in the search box without pressing
     -- Return, so the search lists the hits but doesn't jump away from the page.
     if (item 5 of argv) is not \"1\" then
+      my checkFront()
       keystroke \"g\" using {option down, command down}
       delay 0.5
+      my checkFront()
       keystroke thePage
       keystroke return
       delay 0.6
     end if
     if theTerm is not \"\" then
+      my checkFront()
       keystroke \"f\" using {command down}
       delay 0.4
+      my checkFront()
       keystroke \"a\" using {command down}
       keystroke theTerm
     end if

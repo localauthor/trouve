@@ -33,6 +33,23 @@ struct WatchedFolder: Codable, Identifiable, Hashable {
         return copy
     }
 
+    /// The folder at its new path, if it was renamed or moved while Trouvé watched it. Nil if it's
+    /// where it was, in the Trash, or can't be found now (its drive was unplugged, say).
+    func relocated() -> WatchedFolder? {
+        guard !FileManager.default.fileExists(atPath: path) else { return nil }
+        var stale = false
+        // Without mounting: a network drive that was just disconnected stays that way.
+        let quietly: URL.BookmarkResolutionOptions = [.withoutUI, .withoutMounting]
+        let url = (try? URL(resolvingBookmarkData: bookmark, options: quietly.union(.withSecurityScope), relativeTo: nil, bookmarkDataIsStale: &stale))
+            ?? (try? URL(resolvingBookmarkData: bookmark, options: quietly, relativeTo: nil, bookmarkDataIsStale: &stale))
+        guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
+        var copy = self
+        copy.path = url.canonicalPath
+        guard copy.path != path, !copy.path.contains("/.Trash") else { return nil }
+        if let fresh = Self.bookmarkData(for: url) { copy.bookmark = fresh }
+        return copy
+    }
+
     func stopAccessing() {
         var stale = false
         if let url = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale) {

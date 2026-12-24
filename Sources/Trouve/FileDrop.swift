@@ -21,7 +21,7 @@ struct FileDropRequest: Identifiable {
 }
 
 /// One file going into a folder.
-struct FileTransfer {
+struct FileTransfer: Sendable {
     var from: URL
     var to: URL
     var copied: Bool
@@ -52,6 +52,32 @@ extension WindowState {
     }
 
     private func transfer(_ files: [(url: URL, copy: Bool)], to destination: URL) {
+        let record = TransferRecord(session: session)
+        let verb = files.allSatisfy(\.copy) ? "Copying" : "Moving"
+        let noun = files.count == 1 ? "“\(files[0].url.lastPathComponent)”" : "\(files.count) items"
+        FileTransfers.shared.run("\(verb) \(noun)…") {
+            await self.carryOut(files, to: destination, record)
+            guard !record.done.isEmpty else { return }
+            let verb = FileTransfer.verb(copied: record.done.map(\.copied)) ?? "Copy and Move"
+            let noun = record.done.count == 1 ? "“\(record.done[0].to.lastPathComponent)”" : "\(record.done.count) Items"
+            self.registerUndo(of: record, to: destination, name: "\(verb) of \(noun)")
+        }
+    }
+
+    /// Moves or copies the files, notes in `record` what was done, and says what couldn't be.
+    private func carryOut(_ files: [(url: URL, copy: Bool)], to destination: URL, _ record: TransferRecord) async {
+        let (done, failed) = await Self.carryOut(files, to: destination)
+        for file in done where !file.copied { record.session.fileMoved(from: file.from.path, to: file.to.path) }
+        record.done = done
+        if !failed.isEmpty {
+            errorMessage = "Couldn't \(FileTransfer.verb(copied: failed.map(\.copy))?.lowercased() ?? "copy or move") "
+                + failed.map(\.name).joined(separator: ", ") + "."
+        }
+    }
+
+    /// The moving and copying itself, off the main thread: a big copy takes minutes.
+    nonisolated private static func carryOut(_ files: [(url: URL, copy: Bool)], to destination: URL) async
+        -> (done: [FileTransfer], failed: [(name: String, copy: Bool)]) {
         let folder = destination.path
         var done: [FileTransfer] = []
         var failed: [(name: String, copy: Bool)] = []
@@ -60,26 +86,19 @@ extension WindowState {
             if !copy && url.deletingLastPathComponent().standardizedFileURL.path == destination.standardizedFileURL.path { continue }
             // Never into itself (a folder dropped into one of its own subfolders).
             if folder == url.path || folder.hasPrefix(url.path + "/") { failed.append((url.lastPathComponent, copy)); continue }
-            let target = Self.freeName(for: url.lastPathComponent, in: destination)
+            let target = freeName(for: url.lastPathComponent, in: destination)
             do {
                 if copy {
                     try FileManager.default.copyItem(at: url, to: target)
                 } else {
                     try FileManager.default.moveItem(at: url, to: target)
-                    session.fileMoved(from: url.path, to: target.path)
                 }
                 done.append(FileTransfer(from: url, to: target, copied: copy))
             } catch {
                 failed.append((url.lastPathComponent, copy))
             }
         }
-        if !done.isEmpty {
-            registerUndo(of: done)
-        }
-        if !failed.isEmpty {
-            errorMessage = "Couldn't \(FileTransfer.verb(copied: failed.map(\.copy))?.lowercased() ?? "copy or move") "
-                + failed.map(\.name).joined(separator: ", ") + "."
-        }
+        return (done, failed)
     }
 
     /// "Report.pdf", or "Report 2.pdf" if that name is taken, and so on.
@@ -98,45 +117,110 @@ extension WindowState {
 
     /// Undo puts moved files back where they were, and moves copies to the Trash.
     /// Redo does the move or copy again.
-    private func registerUndo(of done: [FileTransfer]) {
-        // Only used on the main thread, where the window's undo manager runs undo and redo.
-        guard let manager = nsWindow?.undoManager else { return }
-        nonisolated(unsafe) let undoManager = manager
-        let verb = FileTransfer.verb(copied: done.map(\.copied)) ?? "Copy and Move"
-        let noun = done.count == 1 ? "“\(done[0].to.lastPathComponent)”" : "\(done.count) Items"
+    ///
+    /// The undo manager wants an undo's redo at once, before the files are back, so what was done
+    /// is handed on in a record that's filled in by the time it's read (see `FileTransfers`).
+    private func registerUndo(of record: TransferRecord, to destination: URL, name: String) {
+        guard let undoManager = nsWindow?.undoManager else { return }
         // The window's undo manager runs undo and redo on the main thread.
         undoManager.registerUndo(withTarget: self) { state in
             MainActor.assumeIsolated {
-                var back: [FileTransfer] = []
-                for file in done {
-                    let (from, to) = (file.from, file.to)
-                    do {
-                        if file.copied {
-                            try FileManager.default.trashItem(at: to, resultingItemURL: nil)
-                            back.append(file)
-                        } else {
-                            let original = FileManager.default.fileExists(atPath: from.path)
-                                ? Self.freeName(for: from.lastPathComponent, in: from.deletingLastPathComponent())
-                                : from
-                            try FileManager.default.moveItem(at: to, to: original)
-                            state.session.fileMoved(from: to.path, to: original.path)
-                            back.append(FileTransfer(from: original, to: to, copied: false))
-                        }
-                    } catch {
-                        state.errorMessage = "Couldn't undo for “\(to.lastPathComponent)”: \(error.localizedDescription)"
-                    }
-                }
-                // Redo: the same files, from where they are now.
-                let sources = back.map { (url: $0.from, copy: $0.copied) }
-                undoManager.registerUndo(withTarget: state) { state in
-                    MainActor.assumeIsolated {
-                        state.transfer(sources, to: done[0].to.deletingLastPathComponent())
-                    }
-                }
-                undoManager.setActionName("\(verb) of \(noun)")
+                let putBack = TransferRecord(session: record.session)
+                FileTransfers.shared.run("Undoing \(name)…") { await state.putBack(record.done, putBack) }
+                state.registerRedo(of: putBack, to: destination, name: name)
             }
         }
-        undoManager.setActionName("\(verb) of \(noun)")
+        undoManager.setActionName(name)
+    }
+
+    private func registerRedo(of putBack: TransferRecord, to destination: URL, name: String) {
+        guard let undoManager = nsWindow?.undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { state in
+            MainActor.assumeIsolated {
+                let again = TransferRecord(session: putBack.session)
+                FileTransfers.shared.run("Redoing \(name)…") {
+                    // The same files, from where they are now.
+                    await state.carryOut(putBack.done.map { (url: $0.from, copy: $0.copied) }, to: destination, again)
+                }
+                state.registerUndo(of: again, to: destination, name: name)
+            }
+        }
+        undoManager.setActionName(name)
+    }
+
+    /// Undoes these moves and copies, and notes in `record` those that worked, from where they are now.
+    private func putBack(_ files: [FileTransfer], _ record: TransferRecord) async {
+        let (back, problem) = await Self.putBack(files)
+        for file in back where !file.copied { record.session.fileMoved(from: file.to.path, to: file.from.path) }
+        record.done = back
+        if let problem { errorMessage = problem }
+    }
+
+    nonisolated private static func putBack(_ files: [FileTransfer]) async -> (back: [FileTransfer], problem: String?) {
+        var back: [FileTransfer] = []
+        var problem: String?
+        for file in files {
+            do {
+                if file.copied {
+                    try FileManager.default.trashItem(at: file.to, resultingItemURL: nil)
+                    back.append(file)
+                } else {
+                    let original = FileManager.default.fileExists(atPath: file.from.path)
+                        ? freeName(for: file.from.lastPathComponent, in: file.from.deletingLastPathComponent())
+                        : file.from
+                    try FileManager.default.moveItem(at: file.to, to: original)
+                    back.append(FileTransfer(from: original, to: file.to, copied: false))
+                }
+            } catch {
+                problem = "Couldn't undo for “\(file.to.lastPathComponent)”: \(error.localizedDescription)"
+            }
+        }
+        return (back, problem)
+    }
+}
+
+/// What a move, a copy or undoing one did: empty until it's finished.
+@MainActor
+private final class TransferRecord {
+    /// The database the files were dropped in (the window can show another one later).
+    let session: DatabaseSession
+    var done: [FileTransfer] = []
+
+    init(session: DatabaseSession) { self.session = session }
+}
+
+/// Moves and copies files in the background, one drop (or undo, or redo) after another, for
+/// every window: a big copy takes minutes. The status bar says what's going on.
+@MainActor @Observable
+final class FileTransfers {
+    static let shared = FileTransfers()
+
+    /// What's being done now ("Copying 3 items…"), nil when there's nothing.
+    private(set) var status: String?
+    @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored private var waiting = 0
+
+    func run(_ status: String, _ work: @escaping @MainActor () async -> Void) {
+        let previous = last
+        waiting += 1
+        last = Task {
+            await previous?.value
+            self.status = status
+            await work()
+            waiting -= 1
+            if waiting == 0 { self.status = nil }
+        }
+    }
+
+    /// Whether to quit now, asking first if files are still being moved or copied.
+    func mayQuit() -> Bool {
+        guard waiting > 0 else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Trouvé is still moving or copying files"
+        alert.informativeText = "If you quit now, some won’t be done, and a file being copied may be left incomplete."
+        alert.addButton(withTitle: "Keep Going")
+        alert.addButton(withTitle: "Quit Anyway")
+        return alert.runModal() == .alertSecondButtonReturn
     }
 }
 

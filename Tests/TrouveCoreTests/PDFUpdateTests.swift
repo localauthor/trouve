@@ -176,6 +176,26 @@ struct PDFUpdateTests {
         #expect(try marks(url, page: 1).first?.contents == "noted")
     }
 
+    @Test func editingANoteDropsItsFormattedCopy() throws {
+        // Acrobat also keeps a note's text with formatting, in /RC, and shows that one. (PDFKit
+        // doesn't write /RC, so it's put in the file by hand, in place of something as long.)
+        let url = try classicPDF()
+        try PDFUpdate.apply(.addNote(page: 0, point: CGPoint(x: 300, y: 480), text: "old", author: "Grant", name: "note"), to: url)
+        var bytes = try Data(contentsOf: url)
+        let icon = try #require(bytes.range(of: Data("/Name /Comment".utf8), options: .backwards))
+        bytes.replaceSubrange(icon, with: Data("/RC (old text)".utf8))
+        try bytes.write(to: url)
+        func formatted() throws -> [PDFValue] {
+            let structure = try PDFStructure(bytes: [UInt8](Data(contentsOf: url)))
+            return try structure.annotations(onPage: 0).compactMap { try structure.object($0.number, $0.generation).dictionary?["RC"] }
+        }
+        #expect(try formatted().count == 1)
+        let id = PDFMarkID(subtype: "Text", rect: try #require(try marks(url).first).bounds, uniqueName: "note")
+        try PDFUpdate.apply(.setText(page: 0, mark: id, text: "new"), to: url)
+        #expect(try marks(url).first?.contents == "new")
+        #expect(try formatted().isEmpty)
+    }
+
     @Test func refusesEncryptedAndDamagedFiles() throws {
         let url = try classicPDF()
         let bytes = try Data(contentsOf: url)
