@@ -89,6 +89,8 @@ final class WindowState {
     var findBoxRequest = 0
     /// The keyboard is in the find box above the preview (set by FindBar).
     @ObservationIgnored var findBoxFocused = false
+    /// Saves the comment being typed in the details (set by CommentField), for quitting.
+    @ObservationIgnored var saveComment: (() -> Void)?
     /// Reading View with the sidebar brought back (⌃⌥S there); the list and details stay hidden.
     var readingSidebarShown = false
     /// Reading View with the file's details brought back (⌃⌥I there).
@@ -143,6 +145,7 @@ final class WindowState {
     /// (indexing, sorting by Hits) has them at once, before they're counted again.
     @ObservationIgnored private var hitCounts: (words: String, byPath: [String: Int]) = ("", [:])
     @ObservationIgnored private var listGeneration = 0          // used to ignore out-of-date results
+    @ObservationIgnored private var hitCounting: Task<Void, Never>?   // see countHits
     @ObservationIgnored private var pendingReload: DispatchWorkItem?
     /// The folder: search walking the disk now, if any.
     @ObservationIgnored private var folderWalk: FolderWalk?
@@ -395,17 +398,19 @@ final class WindowState {
                 self.selectHistoryTarget(in: sorted)
                 if !words.isEmpty && folderWords == nil {
                     self.loadSnippets(for: sorted, words: words, generation: generation)
-                    self.loadHitCounts(for: sorted, words: words, generation: generation)
+                    self.loadHitCounts(for: sorted, words: words)
                 }
             }
         }
     }
 
     /// A new list is being read: results of the ones before are ignored, and a folder: search
-    /// still walking the disk stops. Returns the new list's number.
+    /// still walking the disk stops, as does counting hits. Returns the new list's number.
     private func startListing() -> Int {
         folderWalk?.cancelled.withLock { $0 = true }
         folderWalk = nil
+        hitCounting?.cancel()
+        hitCounting = nil
         listGeneration += 1
         return listGeneration
     }
@@ -524,7 +529,7 @@ final class WindowState {
                 if stillThere != self.selection { self.selection = stillThere }
                 self.selectHistoryTarget(in: sorted)
                 self.loadCrossSnippets(for: sorted, words: text, generation: generation)
-                self.loadCrossHitCounts(for: sorted, words: text, generation: generation)
+                self.loadCrossHitCounts(for: sorted, words: text)
             }
         }
     }
@@ -591,26 +596,15 @@ final class WindowState {
     // MARK: - Hit counts
 
     /// Counts how many times the search words occur in each result's text (the Hits column).
-    private func loadHitCounts(for items: [FileItem], words: String, generation: Int) {
+    private func loadHitCounts(for items: [FileItem], words: String) {
         let ids = Set(items.map(\.id))
         guard !ids.isEmpty else { return }
         let db = session.db
-        // Counting a common word takes seconds: wait until typing pauses, and skip it if a
-        // newer search started meanwhile.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            guard generation == self.listGeneration else { return }
-            DispatchQueue.global(qos: .utility).async {
-                let counts = db.hitCounts(for: ids, typed: words)
-                DispatchQueue.main.async {
-                    guard generation == self.listGeneration else { return }
-                    self.showHitCounts(counts, words: words)
-                }
-            }
-        }
+        countHits(words: words) { db.hitCounts(for: ids, typed: words, shouldStop: { Task.isCancelled }) }
     }
 
     /// The hit counts for an "All Databases" search, each from the database the file matched in.
-    private func loadCrossHitCounts(for items: [FileItem], words: String, generation: Int) {
+    private func loadCrossHitCounts(for items: [FileItem], words: String) {
         let wanted = items.compactMap { item in crossOrigins[item.id]?.first.map { (item.id, $0) } }
         guard !wanted.isEmpty else { return }
         let model = AppModel.shared
@@ -620,25 +614,36 @@ final class WindowState {
             model.openDatabase(location).map { (location.name, $0) }
         })
         let library = model.library
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            guard generation == self.listGeneration else { return }
-            DispatchQueue.global(qos: .utility).async {
-                var counts: [Int64: Int] = [:]
-                for location in locations {
-                    let here = wanted.filter { $0.1.key == location.name }
-                    let db = open[location.name] ?? library.openForSearch(location)
-                    guard let db else { continue }
-                    let found = db.hitCounts(for: Set(here.map(\.1.id)), typed: words)
-                    for (newID, origin) in here { counts[newID] = found[origin.id] }
-                    if open[location.name] == nil { db.close() }
-                }
-                DispatchQueue.main.async {
-                    guard generation == self.listGeneration else { return }
-                    self.showHitCounts(counts, words: words)
-                }
+        countHits(words: words) {
+            var counts: [Int64: Int] = [:]
+            for location in locations where !Task.isCancelled {
+                let here = wanted.filter { $0.1.key == location.name }
+                let db = open[location.name] ?? library.openForSearch(location)
+                guard let db else { continue }
+                let found = db.hitCounts(for: Set(here.map(\.1.id)), typed: words, shouldStop: { Task.isCancelled })
+                for (newID, origin) in here { counts[newID] = found[origin.id] }
+                if open[location.name] == nil { db.close() }
             }
+            return counts
         }
     }
+
+    /// Runs `count` in the background, then shows what it found, unless another list is read
+    /// first (`startListing` cancels it). Counting a common word takes seconds, so it waits
+    /// until typing pauses.
+    private func countHits(words: String, _ count: @escaping @Sendable () -> [Int64: Int]) {
+        hitCounting?.cancel()
+        hitCounting = Task(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: .seconds(0.4))
+            guard !Task.isCancelled else { return }
+            let counts = await Self.inBackground(count)
+            guard !Task.isCancelled else { return }
+            self?.showHitCounts(counts, words: words)
+        }
+    }
+
+    /// Off the main thread, in the same task (so cancelling it reaches `work`).
+    nonisolated private static func inBackground<T: Sendable>(_ work: @Sendable () -> T) async -> T { work() }
 
     /// Puts the counts (by id) in the list, and re-sorts it if it's sorted by hits.
     private func showHitCounts(_ counts: [Int64: Int], words: String) {
@@ -770,6 +775,8 @@ final class WindowState {
     /// The window closed. SwiftUI may keep this state alive a while longer, so it lets go of
     /// its file list now.
     func windowDidClose() {
+        saveComment?()
+        saveComment = nil   // it holds on to this window's views
         pendingReload?.cancel()
         pendingReload = nil
         pendingRecent?.cancel()

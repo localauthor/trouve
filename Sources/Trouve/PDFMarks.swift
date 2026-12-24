@@ -28,7 +28,8 @@ enum HighlightColor: String, CaseIterable {
 
 /// Highlights and notes in the preview's PDF: shown at once, saved into the file in the
 /// background by `PDFUpdate` (which appends them, and checks the result before it replaces
-/// the file). If saving fails, the change is taken back and the reason shown.
+/// the file). If saving fails, the change is taken back and the reason shown, also when another
+/// file is selected by then.
 ///
 /// The file is watched: when another app (PDF Expert) saves it, the preview reloads, staying
 /// where it was.
@@ -56,6 +57,7 @@ final class PDFMarks {
     private var watcher: DispatchSourceFileSystemObject?
     private var checkAfterEvent: DispatchWorkItem?
     private var notePopover: NSPopover?
+    private var noteDraft: NoteDraft?
 
     init(view: TrouvePDFView) {
         self.view = view
@@ -67,11 +69,11 @@ final class PDFMarks {
     func documentChanged() {
         let url = view?.document?.documentURL
         guard url != self.url else { return }
+        saveOpenNote()
         self.url = url
         editability = .checking
         known = nil
         stopWatching()
-        notePopover?.close()
         guard let url else { return }
         check(url)
         watch(url)
@@ -194,7 +196,8 @@ final class PDFMarks {
             annotation.setValue(name, forAnnotationKey: Self.nameKey)
             annotation.userName = author
             page.addAnnotation(annotation)
-            save(.addHighlight(page: document.index(for: page), lines: lines, color: color.components, author: author, name: name)) {
+            save(.addHighlight(page: document.index(for: page), lines: lines, color: color.components, author: author, name: name),
+                 in: document) {
                 page.removeAnnotation(annotation)
             }
         }
@@ -205,8 +208,8 @@ final class PDFMarks {
     func addNote(at point: NSPoint) {
         guard let view, let document = view.document, let page = view.page(for: point, nearest: true), canChange() else { return }
         let spot = view.convert(point, to: page)
-        showNoteEditor(text: "", title: "New Note", at: NSRect(origin: point, size: .zero), canDelete: false) { [weak self] text in
-            guard let self, !text.isEmpty else { return }
+        showNoteEditor(text: "", title: "New Note", at: NSRect(origin: point, size: .zero), canDelete: false) { text in
+            guard !text.isEmpty else { return }
             let name = UUID().uuidString
             let note = PDFAnnotation(bounds: NSRect(x: spot.x, y: spot.y - 20, width: 20, height: 20), forType: .text, withProperties: nil)
             note.contents = text
@@ -215,7 +218,8 @@ final class PDFMarks {
             note.userName = NSFullUserName()
             note.setValue(name, forAnnotationKey: Self.nameKey)
             page.addAnnotation(note)
-            self.save(.addNote(page: document.index(for: page), point: spot, text: text, author: NSFullUserName(), name: name)) {
+            self.save(.addNote(page: document.index(for: page), point: spot, text: text, author: NSFullUserName(), name: name),
+                      in: document) {
                 page.removeAnnotation(note)
             }
         } delete: {}
@@ -227,44 +231,49 @@ final class PDFMarks {
         let isNote = annotation.type == "Text"
         let old = annotation.contents ?? ""
         showNoteEditor(text: old, title: isNote ? "Note" : "Note on Highlight", at: view.convert(annotation.bounds, from: page),
-                       canDelete: isNote || !old.isEmpty) { [weak self] text in
-            guard let self, text != old else { return }
-            if isNote && text.isEmpty { self.remove(annotation); return }
+                       canDelete: isNote || !old.isEmpty) { text in
+            guard text != old else { return }
+            if isNote && text.isEmpty { self.remove(annotation, from: document); return }
             let mark = Self.mark(annotation)
             annotation.contents = text
-            self.save(.setText(page: document.index(for: page), mark: mark, text: text)) { annotation.contents = old }
-        } delete: { [weak self] in
-            guard let self else { return }
+            self.save(.setText(page: document.index(for: page), mark: mark, text: text), in: document) { annotation.contents = old }
+        } delete: {
             if isNote {
-                self.remove(annotation)
+                self.remove(annotation, from: document)
             } else {
                 let mark = Self.mark(annotation)
                 annotation.contents = nil
-                self.save(.setText(page: document.index(for: page), mark: mark, text: "")) { annotation.contents = old }
+                self.save(.setText(page: document.index(for: page), mark: mark, text: ""), in: document) { annotation.contents = old }
             }
         }
     }
 
     /// Takes a highlight or note out of the PDF (with its pop-up, if it has one).
     func remove(_ annotation: PDFAnnotation) {
-        guard let view, let page = annotation.page, let document = view.document, canChange() else { return }
+        guard let document = view?.document, canChange() else { return }
+        remove(annotation, from: document)
+    }
+
+    private func remove(_ annotation: PDFAnnotation, from document: PDFDocument) {
+        guard let page = annotation.page else { return }
         let mark = Self.mark(annotation)
         let popup = annotation.popup
         page.removeAnnotation(annotation)
         if let popup { page.removeAnnotation(popup) }
-        save(.remove(page: document.index(for: page), mark: mark)) {
+        save(.remove(page: document.index(for: page), mark: mark), in: document) {
             page.addAnnotation(annotation)
             if let popup { page.addAnnotation(popup) }
         }
     }
 
-    /// Saves one change; if that fails, `undo` takes it back in the view and the reason shows.
-    private func save(_ edit: PDFEdit, undo: @escaping () -> Void) {
-        guard let url else { undo(); return }
+    /// Saves one change to `document`'s file; if that fails, `undo` takes it back in the view and
+    /// the reason shows. The view may show another PDF by then, or none.
+    private func save(_ edit: PDFEdit, in document: PDFDocument, undo: @escaping () -> Void) {
+        guard let url = document.documentURL else { undo(); return }
         let previous = lastSave
         saving += 1
         changesMade += 1
-        lastSave = Task {
+        lastSave = PendingSaves.shared.run { [self] in
             await previous?.value
             let expected = known
             let outcome = await Task.detached(priority: .userInitiated) { () -> (problem: PDFUpdate.Problem?, changedFirst: Bool, now: PDFUpdate.Fingerprint) in
@@ -277,14 +286,15 @@ final class PDFMarks {
                 }
             }.value
             saving -= 1
-            guard self.url == url else { return }
-            known = outcome.now
+            if self.url == url { known = outcome.now }
             if let problem = outcome.problem {
                 undo()
-                Self.show(problem.message)
-                if problem == .markNotFound { reload() }
-            } else if outcome.changedFirst {
-                reload()   // another app's changes are in the file too: show them
+                Self.show(self.url == url ? problem.message : "“\(url.lastPathComponent)”: \(problem.message)")
+                if self.url == url, problem == .markNotFound { reload() }
+            } else if self.url == url, outcome.changedFirst || view?.document !== document {
+                // Another app's changes are in the file too, or the PDF was opened again while
+                // you typed the note: show what's in the file.
+                reload()
             }
         }
     }
@@ -436,19 +446,33 @@ final class PDFMarks {
 
     // MARK: Note editor
 
+    /// `save` gets the text when the editor closes, unless you cancel (see `NoteDraft`).
     private func showNoteEditor(text: String, title: String, at rect: NSRect, canDelete: Bool,
                                 save: @escaping (String) -> Void, delete: @escaping () -> Void) {
         guard let view else { return }
-        notePopover?.close()
+        saveOpenNote()
+        let draft = NoteDraft(text: text, save: save)
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: NoteEditor(
-            title: title, text: text, canDelete: canDelete,
-            save: { [weak popover] in save($0.trimmingCharacters(in: .whitespacesAndNewlines)); popover?.close() },
-            delete: { [weak popover] in delete(); popover?.close() },
-            cancel: { [weak popover] in popover?.close() }))
+            title: title, draft: draft, canDelete: canDelete,
+            save: { [weak popover] in draft.finish(); popover?.close() },
+            delete: { [weak popover] in draft.discard(); delete(); popover?.close() },
+            cancel: { [weak popover] in draft.discard(); popover?.close() }))
+        popover.delegate = PopoverCloser.shared
+        PopoverCloser.shared.onClose[ObjectIdentifier(popover)] = { draft.finish() }   // a click elsewhere
+        noteDraft = draft
         notePopover = popover
         popover.show(relativeTo: rect.insetBy(dx: -2, dy: -2), of: view, preferredEdge: .maxY)
+    }
+
+    /// Closes the note editor, if it's open, and saves the note: another file is selected, or
+    /// Trouvé quits.
+    func saveOpenNote() {
+        noteDraft?.finish()
+        noteDraft = nil
+        notePopover?.close()
+        notePopover = nil
     }
 
     // MARK: Helpers
@@ -487,11 +511,33 @@ private final class ActionItem: NSMenuItem {
     @objc private func run() { handler() }
 }
 
+/// The text of a note while you type it. It's saved when the editor closes, however that
+/// happens, unless you cancelled.
+@MainActor @Observable
+private final class NoteDraft {
+    var text: String
+    /// Nil once the note is saved or given up.
+    @ObservationIgnored private var save: ((String) -> Void)?
+
+    init(text: String, save: @escaping (String) -> Void) {
+        self.text = text
+        self.save = save
+    }
+
+    func finish() {
+        let save = save
+        self.save = nil
+        save?(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    func discard() { save = nil }
+}
+
 private struct NoteEditor: View {
     let title: String
-    @State var text: String
+    @Bindable var draft: NoteDraft
     let canDelete: Bool
-    let save: (String) -> Void
+    let save: () -> Void
     let delete: () -> Void
     let cancel: () -> Void
     @FocusState private var focused: Bool
@@ -499,7 +545,7 @@ private struct NoteEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline)
-            TextEditor(text: $text)
+            TextEditor(text: $draft.text)
                 .font(.body)
                 .frame(width: 260, height: 110)
                 .focused($focused)
@@ -514,7 +560,7 @@ private struct NoteEditor: View {
                 Spacer()
                 Button("Cancel", role: .cancel, action: cancel)
                     .keyboardShortcut(.cancelAction)
-                Button("Save") { save(text) }
+                Button("Save", action: save)
                     .keyboardShortcut(.return, modifiers: .command)   // Return makes a new line
                     .buttonStyle(.borderedProminent)
             }

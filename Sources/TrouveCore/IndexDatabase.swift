@@ -136,7 +136,8 @@ public struct SQLFilter: @unchecked Sendable {
 ///              comments have no comment column until `addCommentColumn` runs.)
 ///
 /// Two connections are used: one for the background indexer (writes) and one
-/// for the window (reads), so searching never waits for indexing.
+/// for the window (reads), so searching never waits for indexing. A third, opened when it's
+/// first needed, counts hits, which can take seconds (see `hitCounts`).
 /// trouve-search opens it read-only (`init(readOnlyAt:)`), with one connection.
 /// Safe to use from any thread: each connection has its own lock (see SQLiteConnection).
 public final class IndexDatabase: @unchecked Sendable {
@@ -145,6 +146,12 @@ public final class IndexDatabase: @unchecked Sendable {
 
     private let writer: SQLiteConnection
     private let reader: SQLiteConnection
+    private let fileURL: URL
+    /// The connection hits are counted on (nil until then), and whether the index was closed.
+    private var counter: SQLiteConnection?
+    private var isClosed = false
+    /// Guards `counter` and `isClosed`.
+    private let counterLock = NSLock()
     /// The labels column, or NULL for a read-only index made before it existed (see createTables).
     private let labelsColumn: String
     /// Whether `fts` has its comment column. Only used while holding the writer's lock.
@@ -166,14 +173,14 @@ public final class IndexDatabase: @unchecked Sendable {
         do {
             opened = try Self.open(fileURL)
         } catch let failure as SQLiteConnection.Failure where setAsideIfDamaged && failure.isDamagedFile {
-            // The index file is damaged (or not an index at all). It's set aside (with the
-            // shelves' last pages and order in it, so it's kept) and a new one is built,
-            // instead of the app not starting.
+            // The index file is damaged (or not an index at all). It's set aside and a new one is
+            // built, instead of the app not starting.
             Self.setAside(fileURL)
             opened = try Self.open(fileURL)
         }
         writer = opened.writer
         reader = opened.reader
+        self.fileURL = fileURL
         labelsColumn = "f.labels"
         ftsHasComment = try Self.ftsColumns(writer).contains("comment")
     }
@@ -181,8 +188,25 @@ public final class IndexDatabase: @unchecked Sendable {
     /// Closes the index file, once whatever is reading or writing it now is done. Used when
     /// a database is closed; anything that still tries to use it afterwards gets an error.
     public func close() {
+        let counter = counterLock.withLock {
+            isClosed = true   // a count under way stops
+            return self.counter
+        }
+        counter?.close()
         writer.close()
         if reader !== writer { reader.close() }
+    }
+
+    private func counterConnection() throws -> SQLiteConnection {
+        try counterLock.withLock {
+            guard !isClosed else { throw SQLiteConnection.Failure(message: "The index is closed.") }
+            if let counter { return counter }
+            let made = try SQLiteConnection(path: fileURL.path, readOnly: true)
+            // A temporary table, so it works on read-only indexes too.
+            try made.execute("CREATE VIRTUAL TABLE temp.fts_positions USING fts5vocab(main, fts, instance)")
+            counter = made
+            return made
+        }
     }
 
     /// Opens an existing index without changing it: no tables are made or updated, and
@@ -191,6 +215,7 @@ public final class IndexDatabase: @unchecked Sendable {
         let connection = try SQLiteConnection(path: fileURL.path, readOnly: true)
         writer = connection
         reader = connection
+        self.fileURL = fileURL
         let columns = try connection.query("PRAGMA table_info(files)") { $0.string(1) }
         labelsColumn = columns.contains("labels") ? "f.labels" : "NULL"
         ftsHasComment = try Self.ftsColumns(connection).contains("comment")
@@ -775,7 +800,10 @@ public final class IndexDatabase: @unchecked Sendable {
     /// (names, tags and comments aren't counted). A "phrase" counts where its words follow each
     /// other. Reads FTS5's stored word positions (through an fts5vocab table), not the text itself,
     /// so big files cost no more than small ones. Files with no hits are left out.
-    public func hitCounts(for ids: Set<Int64>, typed text: String) -> [Int64: Int] {
+    ///
+    /// A common word in a big index takes seconds, so this has its own connection: searches go
+    /// on meanwhile. It gives up, with no counts, soon after `shouldStop` returns true.
+    public func hitCounts(for ids: Set<Int64>, typed text: String, shouldStop: () -> Bool = { false }) -> [Int64: Int] {
         let nearGroups = QueryParser.nearGroups(from: text)
         let nearTerms = Set(nearGroups.flatMap(\.terms))
         // The words of NEAR groups are counted only where they're close.
@@ -784,8 +812,7 @@ public final class IndexDatabase: @unchecked Sendable {
         }
         guard !ids.isEmpty, !(terms.isEmpty && nearGroups.isEmpty) else { return [:] }
         do {
-            // A temporary table, so it works on read-only indexes too.
-            try reader.execute("CREATE VIRTUAL TABLE IF NOT EXISTS temp.fts_positions USING fts5vocab(main, fts, instance)")
+            let connection = try counterConnection()
             var counts: [Int64: Int] = [:]
             for term in terms {
                 // One word: just count its rows per file (no positions needed).
@@ -793,14 +820,14 @@ public final class IndexDatabase: @unchecked Sendable {
                     let token = term.words[0].lowercased().folding(options: .diacriticInsensitive, locale: nil)
                     let condition = term.prefix ? "term >= ? AND term < ?" : "term = ?"
                     let arguments: [Any?] = term.prefix ? [token, token + "\u{10FFFF}"] : [token]
-                    _ = try reader.query("SELECT doc FROM temp.fts_positions WHERE col = 'content' AND \(condition)", arguments) { row -> Bool in
+                    try forEachPosition("SELECT doc FROM temp.fts_positions WHERE col = 'content' AND \(condition)", arguments,
+                                        on: connection, shouldStop) { row in
                         let file = row.int(0)
                         if ids.contains(file) { counts[file, default: 0] += 1 }
-                        return true
                     }
                     continue
                 }
-                for (file, starts) in try phraseStarts(of: term.words, prefix: term.prefix, in: ids) {
+                for (file, starts) in try phraseStarts(of: term.words, prefix: term.prefix, in: ids, on: connection, shouldStop) {
                     counts[file, default: 0] += starts.count
                 }
             }
@@ -808,7 +835,7 @@ public final class IndexDatabase: @unchecked Sendable {
             for group in nearGroups {
                 var lists: [[Int64: [NearSpots.Occurrence]]] = []
                 for phrase in group.phrases {
-                    let starts = try phraseStarts(of: phrase.words, prefix: phrase.prefix, in: ids)
+                    let starts = try phraseStarts(of: phrase.words, prefix: phrase.prefix, in: ids, on: connection, shouldStop)
                     lists.append(starts.mapValues { $0.sorted().map { NearSpots.Occurrence(start: Int($0), end: Int($0) + phrase.words.count) } })
                 }
                 guard let first = lists.first else { continue }
@@ -824,9 +851,23 @@ public final class IndexDatabase: @unchecked Sendable {
         }
     }
 
+    /// Reads rows of word positions, checking now and then whether to stop (then it throws
+    /// `CancellationError`).
+    private func forEachPosition(_ sql: String, _ arguments: [Any?], on connection: SQLiteConnection,
+                                 _ shouldStop: () -> Bool, _ use: (SQLiteConnection.Row) -> Void) throws {
+        var seen = 0
+        try connection.forEach(sql, arguments) { row in
+            if seen % 4096 == 0, shouldStop() || counterLock.withLock({ isClosed }) { throw CancellationError() }
+            seen += 1
+            use(row)
+            return true
+        }
+    }
+
     /// Where (word number) a phrase starts in each of the files `ids`, from FTS5's word
-    /// positions. The last word matches as a prefix if `prefix`. Needs the temp table made in `hitCounts`.
-    private func phraseStarts(of words: [String], prefix: Bool, in ids: Set<Int64>) throws -> [Int64: [Int64]] {
+    /// positions. The last word matches as a prefix if `prefix`.
+    private func phraseStarts(of words: [String], prefix: Bool, in ids: Set<Int64>, on connection: SQLiteConnection,
+                              _ shouldStop: () -> Bool) throws -> [Int64: [Int64]] {
         var positions: [[Int64: Set<Int64>]] = []
         for (index, word) in words.enumerated() {
             // As the index stores words: lower case, without accents.
@@ -841,10 +882,9 @@ public final class IndexDatabase: @unchecked Sendable {
                 arguments = [token]
             }
             var byFile: [Int64: Set<Int64>] = [:]
-            _ = try reader.query(sql, arguments) { row -> Bool in
+            try forEachPosition(sql, arguments, on: connection, shouldStop) { row in
                 let file = row.int(0)
                 if ids.contains(file) { byFile[file, default: []].insert(row.int(1)) }
-                return true
             }
             positions.append(byFile)
         }

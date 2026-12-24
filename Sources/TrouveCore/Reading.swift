@@ -203,28 +203,62 @@ public struct ShelfEntry: Sendable {
     public var title: String?
 }
 
-/// What the reading shelves keep beyond their tags, in the database's index file, by path:
+/// What the reading shelves keep beyond their tags, by path, in reading.sqlite beside the index:
 ///  • `reading` – the last page seen in each PDF
 ///  • `shelf_order` – the order you dragged each shelf's files into (by `Shelf.id`)
-/// (Rebuilding the index leaves them alone: they only hold what you did, not copies of files.)
 ///
-/// It has its own connection to the index, so it never waits for the indexer's reads, and the
-/// indexer never waits for it longer than one small write. Safe to use from any thread.
+/// It's a small file of its own because, unlike the index, it can't be made again from your
+/// files. Saving here also never waits for the indexer, or for the index being compacted.
+/// (Before Trouvé 0.4 these tables were in the index: they're copied from there once.)
+/// Safe to use from any thread.
 public final class ReadingStore: @unchecked Sendable {
+    /// reading.sqlite. Read-only, it can be the index instead: one an older Trouvé made.
     private let connection: SQLiteConnection
+    /// The index, only read: which files are on a shelf, and the PDFs' page labels.
+    private let index: SQLiteConnection
     /// False for an index from before the shelves (only when opened read-only).
     private let hasTable: Bool
 
-    /// Opens the reading table in this index file, making it if needed.
+    static func fileURL(beside indexURL: URL) -> URL {
+        indexURL.deletingLastPathComponent().appendingPathComponent("reading.sqlite")
+    }
+
+    /// Opens the store beside this index, making it if needed.
     public init(indexURL: URL) throws {
-        connection = try SQLiteConnection(path: indexURL.path)
+        index = try SQLiteConnection(path: indexURL.path, readOnly: true)
+        let fileURL = Self.fileURL(beside: indexURL)
+        do {
+            connection = try Self.open(fileURL)
+        } catch let failure as SQLiteConnection.Failure where failure.isDamagedFile {
+            IndexDatabase.setAside(fileURL)   // kept under another name
+            connection = try Self.open(fileURL)
+        }
+        hasTable = true
+        try copyFromIndex()
+    }
+
+    /// Opens it without changing anything (for trouve-search).
+    public init(readOnlyAt indexURL: URL) throws {
+        index = try SQLiteConnection(path: indexURL.path, readOnly: true)
+        let fileURL = Self.fileURL(beside: indexURL)
+        connection = FileManager.default.fileExists(atPath: fileURL.path)
+            ? try SQLiteConnection(path: fileURL.path, readOnly: true) : index
+        hasTable = try Self.hasTable("shelf_order", in: connection)
+    }
+
+    public func close() {
+        connection.close()
+        index.close()
+    }
+
+    private static func open(_ fileURL: URL) throws -> SQLiteConnection {
+        let connection = try SQLiteConnection(path: fileURL.path)
         try connection.execute("""
             CREATE TABLE IF NOT EXISTS reading (
                 path    TEXT PRIMARY KEY,
-                page    INTEGER,
+                page    INTEGER NOT NULL,
                 pages   INTEGER,
-                opened  REAL,
-                up_next REAL
+                opened  REAL
             )
             """)
         try connection.execute("""
@@ -235,26 +269,47 @@ public final class ReadingStore: @unchecked Sendable {
                 PRIMARY KEY (shelf, path)
             )
             """)
-        // The first version kept only Up next's order, in `reading.up_next` (now unused).
-        let connection = self.connection
+        return connection
+    }
+
+    private static func hasTable(_ name: String, in connection: SQLiteConnection) throws -> Bool {
+        try !connection.query("SELECT 1 FROM sqlite_master WHERE name = ?", [name]) { _ in true }.isEmpty
+    }
+
+    /// Once: takes over what an older Trouvé kept in the index. (It stays there too, unused.)
+    private func copyFromIndex() throws {
+        let copied: Int64 = 1
+        guard try connection.query("PRAGMA user_version", makeValue: { $0.int(0) }).first != copied else { return }
+        let places = try !Self.hasTable("shelf_order", in: index) ? [] :
+            index.query("SELECT shelf, path, position FROM shelf_order") { ($0.string(0), $0.string(1), $0.double(2)) }
+        let hasReading = try Self.hasTable("reading", in: index)
+        let pages = try !hasReading ? [] :
+            index.query("SELECT path, page, pages, opened FROM reading WHERE page IS NOT NULL") {
+                ($0.string(0), $0.int(1), $0.int(2), $0.double(3))
+            }
+        // The first version kept only Up next's order, in `reading.up_next`.
+        let upNext = try !hasReading ? [] :
+            index.query("SELECT path, up_next FROM reading WHERE up_next IS NOT NULL") { ("up-next", $0.string(0), $0.double(1)) }
         try connection.transaction {
-            try connection.execute("""
-                INSERT OR IGNORE INTO shelf_order (shelf, path, position)
-                SELECT 'up-next', path, up_next FROM reading WHERE up_next IS NOT NULL
-                """)
-            try connection.execute("UPDATE reading SET up_next = NULL WHERE up_next IS NOT NULL")
-            try connection.execute("DELETE FROM reading WHERE page IS NULL")
+            for (path, page, count, opened) in pages {
+                try connection.execute("INSERT OR IGNORE INTO reading (path, page, pages, opened) VALUES (?, ?, ?, ?)",
+                                       [path, page, count, opened])
+            }
+            for (shelf, path, position) in places + upNext {
+                try connection.execute("INSERT OR IGNORE INTO shelf_order (shelf, path, position) VALUES (?, ?, ?)",
+                                       [shelf, path, position])
+            }
+            try connection.execute("PRAGMA user_version = \(copied)")
         }
-        hasTable = true
     }
 
-    /// Opens it without changing anything (for trouve-search).
-    public init(readOnlyAt indexURL: URL) throws {
-        connection = try SQLiteConnection(path: indexURL.path, readOnly: true)
-        hasTable = !(try connection.query("SELECT name FROM sqlite_master WHERE name = 'shelf_order'") { $0.string(0) }).isEmpty
+    /// The ways a path's accents can be written, for looking it up: SQLite compares bytes.
+    private static func spellings(of path: String) -> [String] {
+        [path, path.precomposedStringWithCanonicalMapping, path.decomposedStringWithCanonicalMapping]
+            .reduce(into: []) { forms, form in
+                if !forms.contains(where: { $0.utf8.elementsEqual(form.utf8) }) { forms.append(form) }
+            }
     }
-
-    public func close() { connection.close() }
 
     // MARK: - Last page
 
@@ -262,33 +317,46 @@ public final class ReadingStore: @unchecked Sendable {
         try lastPages(of: [path])[path]
     }
 
+    /// The last pages of the files that have one, with their printed labels.
     public func lastPages(of paths: [String]) throws -> [String: LastPage] {
-        guard hasTable, !paths.isEmpty else { return [:] }
-        var found: [String: LastPage] = [:]
-        let withLabels = hasLabels
-        let labelsColumn = withLabels ? "f.labels" : "NULL"
-        let labelsJoin = withLabels ? "LEFT JOIN files f ON f.path = r.path" : ""
-        // A few hundred at a time: SQLite allows only so many "?" in one statement.
-        for start in stride(from: 0, to: paths.count, by: 500) {
-            let chunk = Array(paths[start..<min(start + 500, paths.count)])
-            let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-            let rows = try connection.query("""
-                SELECT r.path, r.page, r.pages, r.opened, \(labelsColumn) FROM reading r \(labelsJoin)
-                WHERE r.page IS NOT NULL AND r.path IN (\(marks))
-                """, chunk) { row in
-                let page = Int(row.int(1))
-                return (row.string(0), LastPage(page: page, pageCount: Int(row.int(2)),
-                                                date: Date(timeIntervalSince1970: row.double(3)),
-                                                label: row.isNull(4) ? nil : LastPage.label(of: page, in: row.string(4))))
-            }
-            for (path, page) in rows { found[path] = page }
+        var found = try storedPages(of: paths)
+        guard !found.isEmpty, try columnsOfFiles().contains("labels") else { return found }
+        try forEachRow("SELECT path, labels FROM files WHERE path IN", Array(found.keys), in: index) { row in
+            let path = row.string(0)
+            if let page = found[path]?.page, !row.isNull(1) { found[path]?.label = LastPage.label(of: page, in: row.string(1)) }
         }
         return found
     }
 
-    /// The files' page labels, if the index has them (an index from before them, or a test's, doesn't).
-    private var hasLabels: Bool {
-        ((try? connection.query("PRAGMA table_info(files)") { $0.string(1) }) ?? []).contains("labels")
+    private func storedPages(of paths: [String]) throws -> [String: LastPage] {
+        guard hasTable else { return [:] }
+        var found: [String: LastPage] = [:]
+        try forEachRow("SELECT path, page, pages, opened FROM reading WHERE page IS NOT NULL AND path IN", paths, in: connection) { row in
+            let page = LastPage(page: Int(row.int(1)), pageCount: Int(row.int(2)), date: Date(timeIntervalSince1970: row.double(3)))
+            // Under two spellings: the latest.
+            if let other = found[row.string(0)], other.date > page.date { return }
+            found[row.string(0)] = page
+        }
+        return found
+    }
+
+    /// Runs `sql`, which ends in "IN", for these paths in each of their spellings.
+    private func forEachRow(_ sql: String, _ paths: [String], in connection: SQLiteConnection,
+                            _ use: (SQLiteConnection.Row) -> Void) throws {
+        // A few hundred at a time: SQLite allows only so many "?" in one statement.
+        for start in stride(from: 0, to: paths.count, by: 250) {
+            let chunk = paths[start..<min(start + 250, paths.count)].flatMap(Self.spellings(of:))
+            let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+            try connection.forEach("\(sql) (\(marks))", chunk) { row in
+                use(row)
+                return true
+            }
+        }
+    }
+
+    /// Which columns the index has (one an older Trouvé made, or a test's, can lack some).
+    private func columnsOfFiles() throws -> Set<String> {
+        Set(try index.query("PRAGMA table_info(files)") { $0.string(1) })
     }
 
     public func setLastPage(_ page: LastPage, of path: String) throws {
@@ -323,45 +391,55 @@ public final class ReadingStore: @unchecked Sendable {
 
     // MARK: - Files that moved
 
-    /// A file was renamed or moved by Trouvé: its last page and places go with it.
+    /// A file or folder was renamed or moved: its last page and places go with it, and those of
+    /// everything in the folder.
     public func move(from old: String, to new: String) throws {
+        guard old != new else { return }
         try connection.transaction {
-            try connection.execute("DELETE FROM reading WHERE path = ?", [new])
-            try connection.execute("UPDATE reading SET path = ? WHERE path = ?", [new, old])
-            try connection.execute("DELETE FROM shelf_order WHERE path = ?", [new])
-            try connection.execute("UPDATE shelf_order SET path = ? WHERE path = ?", [new, old])
+            for table in ["reading", "shelf_order"] {
+                // What was kept for another file that used to be there isn't about this one.
+                try connection.execute("DELETE FROM \(table) WHERE path = ?", [new])
+                for old in Self.spellings(of: old) {
+                    let (insideOld, oldRange) = IndexDatabase.pathCondition(column: "path", folders: [old])!
+                    try connection.execute("""
+                        UPDATE OR REPLACE \(table) SET path = ? || substr(path, length(?) + 1) WHERE path = ? OR \(insideOld)
+                        """, [new, old, old] + oldRange)
+                }
+            }
         }
     }
 
     // MARK: - Listing a shelf (trouve-search)
 
     /// The files on a shelf, inside `folders` if given: those placed in its order, then the
-    /// others by name. Reads the index's files table, so the store must be on an index file.
+    /// others by name.
     public func entries(on shelf: Shelf, inside folders: [String]? = nil, ebooks: [ShelvedBook] = []) throws -> [ShelfEntry] {
-        let columns = Set(try connection.query("PRAGMA table_info(files)") { $0.string(1) })
-        let labels = columns.contains("labels") ? "f.labels" : "NULL"
-        let pages = columns.contains("pages") ? "f.pages" : "0"
-        let join = hasTable ? "LEFT JOIN reading r ON r.path = f.path LEFT JOIN shelf_order o ON o.path = f.path AND o.shelf = ?" : ""
-        let reading = hasTable ? "r.page, r.pages, r.opened, o.position" : "NULL, NULL, NULL, NULL"
-        var sql = "SELECT f.path, f.kind, \(pages), \(labels), \(reading) FROM files f \(join) WHERE \(shelf.filter.condition)"
-        var arguments: [Any?] = (hasTable ? [shelf.id] : []) + shelf.filter.values
+        let columns = try columnsOfFiles()
+        var sql = """
+            SELECT f.path, f.kind, \(columns.contains("pages") ? "f.pages" : "0"), \(columns.contains("labels") ? "f.labels" : "NULL")
+            FROM files f WHERE \(shelf.filter.condition)
+            """
+        var arguments = shelf.filter.values
         if let (condition, values) = IndexDatabase.pathCondition(column: "f.path", folders: folders) {
             sql += " AND " + condition
             arguments += values
         }
-        var entries = try connection.query(sql, arguments) { row in
+        var entries = try index.query(sql, arguments) { row in
             ShelfEntry(path: row.string(0), kind: row.string(1), pages: max(Int(row.int(2)), 0),
-                       labels: row.isNull(3) ? nil : row.string(3),
-                       lastPage: row.isNull(4) ? nil : LastPage(page: Int(row.int(4)), pageCount: Int(row.int(5)),
-                                                                date: Date(timeIntervalSince1970: row.double(6))),
-                       position: row.isNull(7) ? nil : row.double(7), title: nil)
+                       labels: row.isNull(3) ? nil : row.string(3))
+        }
+        let lastPages = try storedPages(of: entries.map(\.path))
+        let order = try orders()[shelf.id] ?? []
+        let positions = Dictionary(order.enumerated().map { ($1, Double($0)) }, uniquingKeysWith: min)
+        for at in entries.indices {
+            entries[at].lastPage = lastPages[entries[at].path]
+            entries[at].position = positions[entries[at].path]
         }
         // Ebooks aren't in any folder, so a search limited to folders leaves them out.
-        if folders == nil, !ebooks.isEmpty {
-            let order = try orders()[shelf.id] ?? []
+        if folders == nil {
             for book in ebooks where book.shelf == shelf.id {
                 entries.append(ShelfEntry(path: book.orderKey, kind: "BookOrbit ebook", pages: 0, labels: nil, lastPage: nil,
-                                          position: order.firstIndex(of: book.orderKey).map(Double.init), title: book.title))
+                                          position: positions[book.orderKey], title: book.title))
             }
         }
         return entries.sorted { a, b in
@@ -375,6 +453,12 @@ public final class ReadingStore: @unchecked Sendable {
             }
         }
     }
+}
+
+/// Where `path` is after the file or folder `old` became `new`: whatever is in a folder goes along.
+public func path(_ path: String, afterMoving old: String, to new: String) -> String {
+    if path == old { return new }
+    return path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path
 }
 
 public enum ShelfOrder {

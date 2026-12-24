@@ -248,6 +248,7 @@ final class QuickSearchModel {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var pending: DispatchWorkItem?
     @ObservationIgnored private var session: DatabaseSession?
+    @ObservationIgnored private var hitCounting: Task<Void, Never>?
 
     /// The panel's height: the search box, then the rows and a footer of keys.
     var contentHeight: CGFloat {
@@ -270,6 +271,7 @@ final class QuickSearchModel {
     /// Closing: lets go of the results.
     func cancel() {
         pending?.cancel()
+        hitCounting?.cancel()
         generation += 1
         hits = []
         total = 0
@@ -329,6 +331,7 @@ final class QuickSearchModel {
     }
 
     private func runSearch() {
+        hitCounting?.cancel()
         generation += 1
         let current = generation
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -355,8 +358,7 @@ final class QuickSearchModel {
             let top = Array(found.prefix(Self.shown - ebookRows)) + ebooks.prefix(ebookRows)
             let ids = top.map(\.id).filter { $0 > 0 }
             let snippets = db.snippets(for: ids, terms: terms, near: near)
-            let counts = db.hitCounts(for: Set(ids), typed: text)
-            let rows = top.map { Hit(item: $0, snippet: snippets[$0.id], hits: counts[$0.id]) }
+            let rows = top.map { Hit(item: $0, snippet: snippets[$0.id]) }
             let count = found.count + ebooks.count
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -366,8 +368,25 @@ final class QuickSearchModel {
                     self.message = problem ?? (rows.isEmpty ? "No matches" : nil)
                     self.selected = 0
                     self.onChange?()
+                    self.countHits(in: Set(ids), of: db, typed: text)
                 }
             }
         }
+    }
+
+    /// Fills in "12 hits" on the rows shown: counting a common word takes seconds, so the rows
+    /// don't wait for it. Typing on, or closing the panel, stops it.
+    private func countHits(in ids: Set<Int64>, of db: IndexDatabase, typed text: String) {
+        guard !ids.isEmpty else { return }
+        hitCounting = Task(priority: .utility) { [weak self] in
+            let counts = await Self.hitCounts(in: ids, of: db, typed: text)
+            guard let self, !Task.isCancelled else { return }
+            for index in self.hits.indices { self.hits[index].hits = counts[self.hits[index].id] }
+        }
+    }
+
+    /// Off the main thread, stopping when the task is cancelled.
+    nonisolated private static func hitCounts(in ids: Set<Int64>, of db: IndexDatabase, typed text: String) async -> [Int64: Int] {
+        db.hitCounts(for: ids, typed: text, shouldStop: { Task.isCancelled })
     }
 }

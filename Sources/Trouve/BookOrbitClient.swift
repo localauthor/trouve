@@ -147,8 +147,9 @@ struct BookOrbitClient: Sendable {
 
     // MARK: Books
 
-    /// Every book in a list (fetched 200 at a time).
-    func books(in list: BookOrbitList.ID) async throws -> [BookOrbitBook] {
+    /// Every book in a list (fetched 200 at a time). With `wholeOnly` it fails if fewer came than
+    /// BookOrbit says the list has: for when a missing book would be taken for one removed.
+    func books(in list: BookOrbitList.ID, wholeOnly: Bool = false) async throws -> [BookOrbitBook] {
         let path: String
         switch list.kind {
         case .library: path = "libraries/\(list.number)/books"
@@ -157,6 +158,8 @@ struct BookOrbitClient: Sendable {
         }
         var books: [BookOrbitBook] = []
         var seen = Set<Int>()
+        var unreadable = 0
+        var total: Int?
         let size = 200
         for page in 0..<200 {   // 40,000 books at most
             let body = try JSONSerialization.data(withJSONObject: ["pagination": ["page": page, "size": size]])
@@ -166,11 +169,14 @@ struct BookOrbitClient: Sendable {
             }
             let before = seen.count
             for item in items {
-                guard let book = Self.book(from: item), seen.insert(book.id).inserted else { continue }
-                books.append(book)
+                guard let book = Self.book(from: item) else { unreadable += 1; continue }
+                if seen.insert(book.id).inserted { books.append(book) }
             }
-            let total = json["total"] as? Int
+            total = json["total"] as? Int
             if items.count < size || seen.count == before || (total.map { seen.count >= $0 } ?? false) { break }
+        }
+        if wholeOnly, let total, seen.count + unreadable < total {
+            throw BookOrbitError.unexpected("only \(seen.count) of \(total) books")
         }
         return books
     }

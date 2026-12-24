@@ -185,9 +185,9 @@ extension TrouvePDFView {
     }
 }
 
-/// Forgets a popover once it closes.
+/// Runs something once a popover has closed, and forgets it.
 @MainActor
-private final class PopoverCloser: NSObject, NSPopoverDelegate {
+final class PopoverCloser: NSObject, NSPopoverDelegate {
     static let shared = PopoverCloser()
     var onClose: [ObjectIdentifier: () -> Void] = [:]
 

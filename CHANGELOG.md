@@ -10,6 +10,16 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 - Tags you add or remove show in the details at once, not only after you select the file again.
 - If Trouvé can't read a database's settings, your shelves or your shelved ebooks, it keeps the file under another name and tells you, instead of saving over it. The index is kept too.
 - A search in All Databases keeps the selected file and its preview when files change.
+- Searching no longer waits while the hits of a common word are counted, and quick search shows its results at once.
+- Files dropped on the list are moved or copied in the background, so a big copy no longer freezes the window.
+- While you search, the PDF preview stays where you scrolled to instead of jumping back to the first match, also when another app saves the PDF.
+- A note you're typing in a PDF is saved when you click elsewhere or quit (Esc or Cancel discards it), and so is a comment in the details. Quitting waits until highlights, notes and comments are saved, and a highlight that couldn't be saved is always reported.
+- Editing a note made in Acrobat changes the text Acrobat shows, too.
+- Last pages and the order of your shelves follow a folder you rename in Trouvé, and are saved even while the index is being compacted. They're now in a small file of their own (`reading.sqlite`, beside the index).
+- A watched folder that's renamed or moved in Finder is noticed right away, not at the next launch.
+- If a database can't be opened, Trouvé says why instead of quitting unexpectedly.
+- A shelf linked to a BookOrbit collection keeps its books if BookOrbit sends only part of the collection.
+- Emacs: turning to a page stops if the PDF app isn't in front, instead of typing into another app. Update `consult-trouve.el` to get this.
 
 ## 0.3
 

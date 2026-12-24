@@ -196,6 +196,8 @@ public enum PDFUpdate {
                 let (number, generation, dictionary) = try find(mark, onPage: edit.page, in: structure)
                 var changed = dictionary
                 changed["Contents"] = text.isEmpty ? nil : .text(text)
+                // The same text with formatting, as Acrobat keeps it: it would go on showing the old one.
+                changed["RC"] = nil
                 changed["M"] = .string(Array(dateString().utf8))
                 objects.append((number, generation, .dictionary(changed)))
             case .remove(_, let mark):

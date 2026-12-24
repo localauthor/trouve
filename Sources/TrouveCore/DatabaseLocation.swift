@@ -2,8 +2,9 @@ import Foundation
 
 /// Where one Trouvé database lives: a folder named "<Name>.trouvedb" in
 /// ~/Library/Application Support/Trouve/Databases/, holding the search index
-/// (index.sqlite and its -wal and -shm side files) and the database's settings
-/// (settings.json: watched folders, smart folders, saved searches…).
+/// (index.sqlite and its -wal and -shm side files), the last pages and shelves' order
+/// (reading.sqlite, see `ReadingStore`) and the database's settings (settings.json: watched
+/// folders, smart folders, saved searches…).
 public struct DatabaseLocation: Equatable, Sendable {
     public static let fileExtension = "trouvedb"
     /// The database made from the index and settings Trouvé had before it had databases.

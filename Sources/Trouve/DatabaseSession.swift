@@ -21,7 +21,7 @@ enum SessionEvent {
     case indexChanged(reloadAfter: TimeInterval)
     /// The folder tree was rebuilt (folded, unfolded, changed on disk, folders added or removed).
     case treeChanged
-    /// A watched folder was removed: deselect folders that are no longer inside a watched one.
+    /// A watched folder was removed or renamed: deselect folders that are no longer inside a watched one.
     case folderRemoved
     /// Smart folders were added, changed or deleted.
     case smartFoldersChanged
@@ -98,7 +98,7 @@ final class DatabaseSession {
     let tree: FolderTree
     let db: IndexDatabase
     let indexer: Indexer
-    /// Last pages and the order of Up next (nil if its table couldn't be opened).
+    /// Last pages and the shelves' order (nil if the file they're in couldn't be opened).
     let reading: ReadingStore?
     /// Writes to `reading`, one at a time and never on the main thread.
     let readingQueue = DispatchQueue(label: "Trouve.reading", qos: .utility)
@@ -121,7 +121,8 @@ final class DatabaseSession {
         displayName = name
     }
 
-    init(location: DatabaseLocation) {
+    /// Fails if the index can't be opened (the disk is full, say, or macOS doesn't allow it).
+    init(location: DatabaseLocation) throws {
         self.location = location
         settings = DatabaseSettingsStore(url: location.settingsURL)
         let saved = settings.current
@@ -132,17 +133,13 @@ final class DatabaseSession {
         sectionOrder = saved.sidebarSectionOrder
         tagSectionExpanded = saved.tagSectionExpanded
         tree = FolderTree(settings: settings)
-        do {
-            db = try IndexDatabase(fileURL: location.indexURL)
-        } catch {
-            fatalError("Trouvé could not open its index: \(error.localizedDescription)")
-        }
+        db = try IndexDatabase(fileURL: location.indexURL)
         indexer = Indexer(db: db, location: location, settings: settings)
         do {
             reading = try ReadingStore(indexURL: location.indexURL)
         } catch {
             reading = nil
-            databaseLog.error("Couldn't open the reading table: \(error.localizedDescription, privacy: .public)")
+            databaseLog.error("Couldn't open the last pages and shelf order: \(error.localizedDescription, privacy: .public)")
         }
         indexer.onProgress = { [weak self, indexStatus] progress in
             if indexStatus.progress != progress { indexStatus.progress = progress }
@@ -172,6 +169,7 @@ final class DatabaseSession {
             // After the work above: the index has caught up to this batch once it's done.
             if changes.newest > 0 { indexer.checkpoint(through: changes.newest) }
             DispatchQueue.main.async {
+                if changes.watchedFolderMoved { self?.followMovedFolders() }
                 self?.tree.invalidate(paths: Array(changes.paths.keys))
                 self?.scheduleTreeRefresh()
             }
@@ -190,7 +188,8 @@ final class DatabaseSession {
         loadSavedSearches()
         loadSmartFolders()
         shelfOrders = reading.flatMap { reading in
-            loggingFailure("read the shelves' order") { try reading.orders() }
+            // After what `loadSettings` may have moved.
+            readingQueue.sync { loggingFailure("read the shelves' order") { try reading.orders() } }
         } ?? [:]
         // Shelves changed in Settings: recount them, and show the new ones.
         for name in [ShelfSettings.changed, EbookShelves.changed] {
@@ -387,9 +386,31 @@ final class DatabaseSession {
 
     private func loadSettings() {
         let saved = settings.current
-        folders = saved.watchedFolders.map { $0.resolved() }
+        folders = saved.watchedFolders
         excludedFolders = saved.excludedFolders.map { URL(fileURLWithPath: $0).canonicalPath }
-        saveSettings()   // stores refreshed bookmarks, if any were stale
+        replaceFolders(with: saved.watchedFolders.map { $0.resolved() })   // also stores refreshed bookmarks
+    }
+
+    /// The same watched folders, some of them perhaps at a new path (renamed or moved in Finder):
+    /// what's kept by path follows them.
+    private func replaceFolders(with found: [WatchedFolder]) {
+        for (old, new) in zip(folders, found) where old.path != new.path {
+            excludedFolders = excludedFolders.map { path($0, afterMoving: old.path, to: new.path) }
+            fileMoved(from: old.path, to: new.path)
+        }
+        folders = found
+        saveSettings()
+    }
+
+    /// A watched folder was renamed or moved while Trouvé runs: goes on watching it there. Its
+    /// files are read again, as at a launch after such a change.
+    private func followMovedFolders() {
+        let found = folders.map { $0.relocated() ?? $0 }
+        guard found.map(\.path) != folders.map(\.path) else { return }
+        replaceFolders(with: found)
+        post(.folderRemoved)   // deselects its old path
+        foldersChanged()
+        indexer.scanAll()
     }
 
     private func saveSettings() {
