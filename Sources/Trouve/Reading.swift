@@ -555,7 +555,6 @@ struct FileMenu: View {
             }
             if !state.onlyFolders(ids) { Button("Tags…") { state.beginEditingTags(ids) } }
             ReadingMenu(state: state, ids: ids)
-            QuickActionsMenu(urls: state.fileURLs(ids))
             if state.hasPDF(ids) {
                 Divider()
                 Button("Copy Highlights and Notes") { state.copyHighlights(ids) }
@@ -563,6 +562,7 @@ struct FileMenu: View {
                     Button("Edit Page Labels…") { PageLabelsWindow.shared.open(url) }
                 }
             }
+            QuickActionsMenu(urls: state.fileURLs(ids))
             Divider()
             Button("Move to Trash") { state.moveToTrash(ids) }
         }
