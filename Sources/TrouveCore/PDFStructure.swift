@@ -33,6 +33,9 @@ public final class PDFStructure {
 
     private var objectStreams: [Int: (first: Int, offsets: [Int: Int], data: [UInt8])] = [:]
     private var cache: [Int: PDFValue] = [:]
+    /// The objects being read, each needed by the one before (a stream's /Length can be an object
+    /// of its own). In a damaged file one can need itself.
+    private var beingRead: Set<Int> = []
 
     public init(bytes: [UInt8]) throws(Refusal) {
         self.bytes = bytes
@@ -137,10 +140,10 @@ public final class PDFStructure {
         guard case .stream(let dictionary, let raw) = try indirectObject(at: offset).value,
               dictionary["Type"]?.name == "XRef",
               let widths = dictionary["W"]?.array?.compactMap(\.int), widths.count == 3,
-              let size = dictionary["Size"]?.int else { throw Refusal.damaged("bad xref stream") }
+              widths.allSatisfy((0...8).contains), let size = dictionary["Size"]?.int else { throw Refusal.damaged("bad xref stream") }
         let data = try decode(dictionary, raw)
         let index = dictionary["Index"]?.array?.compactMap(\.int) ?? [0, size]
-        guard index.count % 2 == 0 else { throw Refusal.damaged("bad xref stream index") }
+        guard index.count % 2 == 0, index.allSatisfy({ $0 >= 0 }) else { throw Refusal.damaged("bad xref stream index") }
         let rowLength = widths.reduce(0, +)
         guard rowLength > 0 else { throw Refusal.damaged("bad xref stream widths") }
         var row = 0
@@ -170,6 +173,8 @@ public final class PDFStructure {
     /// The object called `number`. Its generation must match what the xref says.
     public func object(_ number: Int, _ generation: Int = 0) throws -> PDFValue {
         if let cached = cache[number] { return cached }
+        guard beingRead.count < 20, beingRead.insert(number).inserted else { throw Refusal.damaged("object \(number) needs itself") }
+        defer { beingRead.remove(number) }
         let value: PDFValue
         switch entries[number] {
         case .offset(let offset, let expected)?:
@@ -219,7 +224,7 @@ public final class PDFStructure {
         if objectStreams[streamNumber] == nil {
             guard case .stream(let dictionary, let raw)? = try resolve(.reference(streamNumber, 0)),
                   dictionary["Type"]?.name == "ObjStm",
-                  let count = dictionary["N"]?.int, let first = dictionary["First"]?.int else {
+                  let count = dictionary["N"]?.int, count >= 0, let first = dictionary["First"]?.int else {
                 throw Refusal.damaged("object stream \(streamNumber) is missing or bad")
             }
             let data = try decode(dictionary, raw)
@@ -257,7 +262,7 @@ public final class PDFStructure {
     /// Undoes PNG row filters (each row starts with its filter type).
     static func unpredictPNG(_ data: [UInt8], columns: Int) throws -> [UInt8] {
         let width = columns + 1
-        guard columns > 0, data.count % width == 0 else { throw Refusal.damaged("predictor rows don't fit") }
+        guard columns > 0, columns < data.count, data.count % width == 0 else { throw Refusal.damaged("predictor rows don't fit") }
         var out: [UInt8] = []
         out.reserveCapacity(data.count / width * columns)
         var previous = [UInt8](repeating: 0, count: columns)

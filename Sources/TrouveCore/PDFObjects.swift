@@ -27,7 +27,16 @@ public indirect enum PDFValue: Equatable, Sendable {
     }
     public var array: [PDFValue]? { if case .array(let a) = self { a } else { nil } }
     public var name: String? { if case .name(let n) = self { n } else { nil } }
-    public var int: Int? { if case .number(let n) = self { Int(n) ?? Double(n).flatMap { $0 == $0.rounded() ? Int($0) : nil } } else { nil } }
+    /// A whole number no farther from 0 than `largest`.
+    public var int: Int? {
+        guard case .number(let n) = self, let value = Int(n) ?? Double(n).flatMap({ Int(exactly: $0) }),
+              (-Self.largest...Self.largest).contains(value) else { return nil }
+        return value
+    }
+    /// Sizes, places in the file and object numbers beyond this (256 TB) come from a damaged file.
+    /// They count as no number at all, so adding two that are left can't overflow, which would
+    /// crash Trouvé.
+    static let largest = 1 << 48
     public var double: Double? { if case .number(let n) = self { Double(n) } else { nil } }
     public var reference: (Int, Int)? { if case .reference(let n, let g) = self { (n, g) } else { nil } }
 
@@ -87,10 +96,16 @@ public enum PDFSyntaxError: Error, Equatable {
 struct PDFParser {
     let bytes: [UInt8]
     var position: Int
+    /// How many arrays and dictionaries the value being read is inside.
+    private var depth = 0
+    /// Far deeper than any real PDF goes. A damaged one could go on until the stack runs out.
+    private static let deepest = 100
 
+    /// A place outside the file (a damaged one can name any) is taken as its end, where there's
+    /// nothing to read.
     init(_ bytes: [UInt8], at position: Int = 0) {
         self.bytes = bytes
-        self.position = position
+        self.position = (0...bytes.count).contains(position) ? position : bytes.count
     }
 
     static func isWhitespace(_ byte: UInt8) -> Bool { byte == 0 || byte == 9 || byte == 10 || byte == 12 || byte == 13 || byte == 32 }
@@ -114,14 +129,19 @@ struct PDFParser {
 
     /// The keyword or number at the position, without moving past it.
     func peekToken() -> String {
+        guard !atEnd else { return "" }
+        return String(decoding: bytes[position..<tokenEnd], as: UTF8.self)
+    }
+
+    private var tokenEnd: Int {
         var end = position
         while end < bytes.count && Self.isRegular(bytes[end]) { end += 1 }
-        return String(decoding: bytes[position..<end], as: UTF8.self)
+        return end
     }
 
     mutating func readToken() -> String {
         let token = peekToken()
-        position += token.utf8.count
+        position = tokenEnd   // not by the token's length: bytes that aren't text come out longer
         return token
     }
 
@@ -135,14 +155,16 @@ struct PDFParser {
         let start = position
         skipWhitespace()
         let token = peekToken()
-        guard !token.isEmpty, token.utf8.allSatisfy({ (48...57).contains($0) }), let value = Int(token) else { position = start; return nil }
+        guard !token.isEmpty, token.utf8.allSatisfy({ (48...57).contains($0) }), let value = Int(token), value <= PDFValue.largest else { position = start; return nil }
         position += token.utf8.count
         return value
     }
 
     mutating func parseValue() throws -> PDFValue {
         skipWhitespace()
-        guard let byte = current else { throw PDFSyntaxError.unexpected(at: position) }
+        guard let byte = current, depth < Self.deepest else { throw PDFSyntaxError.unexpected(at: position) }
+        depth += 1
+        defer { depth -= 1 }
         switch byte {
         case UInt8(ascii: "/"):
             position += 1
@@ -164,9 +186,8 @@ struct PDFParser {
                 items.append(try parseValue())
             }
         default:
-            let token = peekToken()
+            let token = readToken()
             guard !token.isEmpty else { throw PDFSyntaxError.unexpected(at: position) }
-            position += token.utf8.count
             switch token {
             case "true": return .bool(true)
             case "false": return .bool(false)
@@ -174,7 +195,7 @@ struct PDFParser {
             default:
                 guard Double(token) != nil || token == "-" || token == "." else { throw PDFSyntaxError.unexpected(at: position) }
                 // "12 0 R" is a reference.
-                if token.utf8.allSatisfy({ (48...57).contains($0) }), let number = Int(token) {
+                if token.utf8.allSatisfy({ (48...57).contains($0) }), let number = Int(token), number <= PDFValue.largest {
                     let afterNumber = position
                     if let generation = readInteger() {
                         skipWhitespace()
