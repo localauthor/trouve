@@ -217,7 +217,7 @@ All of these can be changed in **Trouvé ▸ Settings… (⌘,) ▸ Shortcuts**:
 | **In the file list** | |
 | Next / previous file | ⌃N / ⌃P (↓ / ↑ always work too) |
 | Quick Look | Space, or ⌘Y (↑ ↓ keep working while it's open) |
-| Rename | Return |
+| Rename | Return (leave the extension off and the file keeps its own) |
 | Move to Trash (never deleted outright; ⌘Z puts it back) | ⌘⌫ |
 
 A few notes:

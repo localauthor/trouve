@@ -116,7 +116,12 @@ extension WindowState {
     }
 
     func rename(_ item: FileItem, to newName: String) {
-        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        var name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A folder's name is taken as typed; a package (a Pages document, say) is a file.
+        let values = try? item.url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        if !name.isEmpty, values?.isDirectory != true || values?.isPackage == true {
+            name = RenamedName.keepingExtension(of: item.url.lastPathComponent, in: name)
+        }
         guard !name.isEmpty, name != item.name else { return }
         guard !name.contains("/"), !name.hasPrefix(".") else {
             errorMessage = "A name can't contain “/” or start with a dot."

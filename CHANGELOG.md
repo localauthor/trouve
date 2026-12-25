@@ -5,6 +5,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 
 ## 0.4
 
+- Renaming a file to a name without an extension keeps the one it had.
 - Right-click a PDF ▸ **Edit Page Labels…** changes the page numbers it shows (i, ii, iii for a preface, 1 from the first chapter). They're saved into the PDF the way highlights are, without rewriting what's in it.
 - The right-click menu of files is grouped: opening and finding them, then organizing them, then what's inside a PDF, then the Trash. The cover grid's is in the same order.
 - Right-click files or folders ▸ **Quick Actions** runs your own Automator quick actions, the ones Finder would offer for them.
