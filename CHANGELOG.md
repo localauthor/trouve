@@ -5,7 +5,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 
 ## 0.4
 
-- Rename files where they are, as in Finder: press Return (or choose **Rename…**) and the name is selected in the list, ready to type over. Return keeps it, Esc cancels.
+- Rename files where they are, as in Finder: press Return (or choose **Rename…**) and the name is selected in the list, ready to type over. Return keeps it, Esc cancels. **Edit ▸ Undo** (⌘Z) gives the old name back.
 - Renaming edits only a file's name: the extension is shown beside it and stays as it is (change it in Finder).
 - Right-click a PDF ▸ **Edit Page Labels…** changes the page numbers it shows (i, ii, iii for a preface, 1 from the first chapter). They're saved into the PDF the way highlights are, without rewriting what's in it.
 - The right-click menu of files is grouped: opening and finding them, then organizing them, then what's inside a PDF, then the Trash. The cover grid's is in the same order.

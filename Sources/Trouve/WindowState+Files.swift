@@ -132,18 +132,29 @@ extension WindowState {
             errorMessage = "A name can't contain “/” or start with a dot."
             return
         }
-        let destination = item.url.deletingLastPathComponent().appendingPathComponent(name)
+        move(item.url, to: item.url.deletingLastPathComponent().appendingPathComponent(name), in: session)
+    }
+
+    /// Gives a file its new name. Edit ▸ Undo (⌘Z) gives the old one back, and redo the new.
+    private func move(_ url: URL, to destination: URL, in session: DatabaseSession) {
         guard !FileManager.default.fileExists(atPath: destination.path) else {
-            errorMessage = "There is already an item named “\(name)” in that folder."
+            errorMessage = "There is already an item named “\(destination.lastPathComponent)” in that folder."
             return
         }
         do {
-            try FileManager.default.moveItem(at: item.url, to: destination)
-            session.fileMoved(from: item.path, to: destination.path)
-            session.indexer.update(paths: [item.path: false, destination.path: false])
+            try FileManager.default.moveItem(at: url, to: destination)
         } catch {
-            errorMessage = "Couldn't rename “\(item.name)”: \(error.localizedDescription)"
+            errorMessage = "Couldn't rename “\(url.lastPathComponent)”: \(error.localizedDescription)"
+            return
         }
+        session.fileMoved(from: url.path, to: destination.path)
+        session.indexer.update(paths: [url.path: false, destination.path: false])
+        guard let undoManager = nsWindow?.undoManager else { return }
+        // Registered while undoing, this becomes the redo.
+        undoManager.registerUndo(withTarget: self) { state in
+            MainActor.assumeIsolated { state.move(destination, to: url, in: session) }
+        }
+        undoManager.setActionName("Rename")
     }
 
     /// Moves files to the Trash (never deletes them outright).

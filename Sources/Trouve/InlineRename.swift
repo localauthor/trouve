@@ -136,6 +136,11 @@ private struct NameEditor: NSViewRepresentable {
 /// Takes the keyboard when it appears, with the whole name selected.
 private final class NameTextField: NSTextField {
     var edit: Renaming?
+    /// Undo for the typing alone, so none of it is left on the window's list afterwards,
+    /// ahead of the rename itself.
+    private let typingUndo = UndoManager()
+
+    @objc func undoManager(for view: NSTextView) -> UndoManager? { typingUndo }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
