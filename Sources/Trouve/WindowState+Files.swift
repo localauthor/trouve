@@ -137,12 +137,13 @@ extension WindowState {
 
     /// Gives a file its new name. Edit ▸ Undo (⌘Z) gives the old one back, and redo the new.
     private func move(_ url: URL, to destination: URL, in session: DatabaseSession) {
-        guard !FileManager.default.fileExists(atPath: destination.path) else {
+        guard !FileManager.default.fileExists(atPath: destination.path)
+                || FileName.isRecapitalizing(url, as: destination) else {
             errorMessage = "There is already an item named “\(destination.lastPathComponent)” in that folder."
             return
         }
         do {
-            try FileManager.default.moveItem(at: url, to: destination)
+            try FileName.move(url, to: destination)
         } catch {
             errorMessage = "Couldn't rename “\(url.lastPathComponent)”: \(error.localizedDescription)"
             return

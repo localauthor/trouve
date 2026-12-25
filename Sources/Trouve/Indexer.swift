@@ -529,7 +529,8 @@ final class Indexer: @unchecked Sendable {
             }
 
             let url = URL(fileURLWithPath: path)
-            guard FileManager.default.fileExists(atPath: path) else {
+            // (A file renamed only in its capitals is still found by its old name, but that's gone too.)
+            guard FileManager.default.fileExists(atPath: path), !FileName.isRecapitalized(path) else {
                 removed.append(path)   // it's gone
                 continue
             }
