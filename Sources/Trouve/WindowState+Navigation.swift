@@ -171,7 +171,7 @@ extension WindowState {
     }
 
     func requestFocus(_ pane: Pane) {
-        if pane != .search { typingInSearch = nil }   // leaving the search box on purpose
+        if pane != .search { typing = nil }   // moving the keyboard on purpose
         focusRequest = FocusRequest(pane: pane, serial: focusRequest.serial + 1)
     }
 

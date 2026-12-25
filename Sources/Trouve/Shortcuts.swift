@@ -244,7 +244,7 @@ final class KeyboardRouter {
         guard monitor == nil else { return }
         // A click means you moved the keyboard yourself (see SearchTypingGuard.swift).
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
-            MainActor.assumeIsolated { AppModel.shared.windowState(for: event.window)?.typingInSearch = nil }
+            MainActor.assumeIsolated { AppModel.shared.windowState(for: event.window)?.typing = nil }
             return event
         }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in

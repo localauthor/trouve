@@ -23,6 +23,10 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 - If a database can't be opened, Trouvé says why instead of quitting unexpectedly.
 - A shelf linked to a BookOrbit collection keeps its books if BookOrbit sends only part of the collection.
 - Emacs: turning to a page stops if the PDF app isn't in front, instead of typing into another app. Update `consult-trouve.el` to get this.
+- Text and Quick Look previews show the changes when another app saves the file (an org file you edit in Emacs, say). The text stays where you scrolled to.
+- Selecting some damaged PDFs no longer crashes Trouvé.
+- Files no longer drop out of the index when their drive is disconnected just after one of them changed.
+- While you type in a comment or in the find box above the preview, the cursor no longer moves to the search box when the list updates.
 
 ## 0.3
 
