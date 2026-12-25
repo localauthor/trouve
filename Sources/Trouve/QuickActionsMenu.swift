@@ -4,13 +4,15 @@ import TrouveCore
 import UniformTypeIdentifiers
 
 /// The "Quick Actions" submenu of a right-click: the Automator quick actions installed on this
-/// Mac that take the files clicked, as in Finder. Left out when there are none.
+/// Mac that take the files clicked, as in Finder. It comes with the divider that sets it apart
+/// from what's above, and both are left out when there are none.
 struct QuickActionsMenu: View {
     let urls: [URL]
 
     var body: some View {
         let actions = QuickActions.taking(urls)
         if !actions.isEmpty {
+            Divider()
             Menu("Quick Actions") {
                 ForEach(actions) { action in
                     Button(action.name) { QuickActions.run(action, on: urls) }
