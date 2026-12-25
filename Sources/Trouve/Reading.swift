@@ -544,6 +544,7 @@ private struct FileMenu: View {
         if !onlyEbooks {
             Button("Tags…") { state.beginEditingTags(ids) }
             if state.hasPDF(ids) { Button("Copy Highlights and Notes") { state.copyHighlights(ids) } }
+            QuickActionsMenu(urls: state.fileURLs(ids))
             Divider()
             Button("Move to Trash") { state.moveToTrash(ids) }
         }
