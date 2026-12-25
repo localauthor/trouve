@@ -420,32 +420,36 @@ final class Indexer: @unchecked Sendable {
         var work: [(URL, URLResourceValues)] = []
         var comments: [(path: String, comment: String)] = []
         for folder in folders {
-            // A folder that's missing right now (e.g. an unplugged drive) keeps its index entries.
-            guard FileManager.default.fileExists(atPath: folder) else {
-                seen.formUnion(known.keys.filter { $0.hasPrefix(folder + "/") })
-                continue
+            // What's in these folders keeps its index entries, seen or not.
+            var unreadable: [String] = []
+            defer {
+                for path in unreadable {
+                    seen.formUnion(known.keys.filter { $0.hasPrefix(path + "/") })
+                }
             }
-            // A folder macOS won't let us read right now (no permission yet, a locked drive)
-            // also keeps its entries: an unreadable folder is not an empty one.
-            guard (try? FileManager.default.contentsOfDirectory(atPath: folder)) != nil else {
-                seen.formUnion(known.keys.filter { $0.hasPrefix(folder + "/") })
+            guard Self.canRead(folder) else {
+                unreadable.append(folder)
                 continue
             }
             let root = URL(fileURLWithPath: folder, isDirectory: true)
-            var unreadable: [String] = []
             guard let walker = FileManager.default.enumerator(
                 at: root,
                 includingPropertiesForKeys: Self.resourceKeys,
                 options: [.skipsHiddenFiles, .skipsPackageDescendants],
                 errorHandler: { url, _ in unreadable.append(url.path); return true }
             ) else {
-                seen.formUnion(known.keys.filter { $0.hasPrefix(folder + "/") })
+                unreadable.append(folder)
                 continue
             }
 
             for case let url as URL in walker {
                 if stopping { return }   // before anything is forgotten (step 3)
-                guard let values = try? url.resourceValues(forKeys: Self.resourceKeySet) else { continue }
+                guard let values = try? url.resourceValues(forKeys: Self.resourceKeySet) else {
+                    // It's there, but its details can't be read right now: it isn't gone.
+                    seen.insert(url.path)
+                    if url.hasDirectoryPath { unreadable.append(url.path) }
+                    continue
+                }
                 switch classify(url, values) {
                 case .skipFolder:
                     walker.skipDescendants()
@@ -459,9 +463,8 @@ final class Indexer: @unchecked Sendable {
                     }
                 }
             }
-            for path in unreadable {
-                seen.formUnion(known.keys.filter { $0 == path || $0.hasPrefix(path + "/") })
-            }
+            // The drive was disconnected during the walk: the files it didn't get to aren't gone.
+            if !Self.canRead(folder) { unreadable.append(folder) }
         }
 
         saveComments(comments)
@@ -545,6 +548,12 @@ final class Indexer: @unchecked Sendable {
         }
 
         saveComments(comments)
+        if !removed.isEmpty {
+            // Files look gone, too, when their drive was just disconnected. (Asked only now: a
+            // drive that's still there was there when they were looked for.)
+            let unreadable = roots.filter { !Self.canRead($0) }
+            removed.removeAll { path in unreadable.contains { path.hasPrefix($0 + "/") } }
+        }
         if !removed.isEmpty {
             write("forget deleted files") { try db.delete(paths: removed) }
             for path in removed {   // in case it was a folder
@@ -771,6 +780,12 @@ final class Indexer: @unchecked Sendable {
         if values.isPackage == true && url.pathExtension.lowercased() == "app" { return .skip }   // applications
         if name == "Icon\r" { return .skip }   // custom folder icon file
         return .file
+    }
+
+    /// Whether a folder is there and may be read. If not (its drive is unplugged or locked, or
+    /// macOS hasn't given permission yet), that says nothing about the files in it.
+    private static func canRead(_ folder: String) -> Bool {
+        (try? FileManager.default.contentsOfDirectory(atPath: folder)) != nil
     }
 
     private func isExcluded(_ path: String) -> Bool {
