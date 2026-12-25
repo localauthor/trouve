@@ -36,23 +36,36 @@ extension WindowState {
         }
     }
 
-    /// In Reading View the file list is hidden, so the next / previous file keys (⌃N / ⌃P)
-    /// scroll the preview instead. Returns false if `shortcut` isn't one of them, or the
-    /// keyboard is somewhere they mean something else.
-    func handleReadingViewKey(_ shortcut: Shortcut, from pane: Pane) -> Bool {
-        guard readingView else { return false }
+    /// The next / previous file keys (⌃N / ⌃P) scroll the preview instead once you've clicked
+    /// into it, and always in Reading View, where the file list is hidden. Returns false if
+    /// `shortcut` isn't one of them, or the keyboard is somewhere they mean something else.
+    func handlePreviewScrollKey(_ shortcut: Shortcut, from pane: Pane) -> Bool {
         let down: Bool
         if preferences.shortcuts(for: .nextFile).contains(shortcut) { down = true }
         else if preferences.shortcuts(for: .previousFile).contains(shortcut) { down = false }
         else { return false }
-        switch pane {
-        case .sidebar where sidebarShown: return false   // there they move through the folders
-        // The text preview counts as `.search` (it's an NSText); other text fields keep their keys.
-        case .search where textFind.textView.map({ $0 === nsWindow?.firstResponder }) != true: return false
-        default: break
+        if !previewHasKeyboard {
+            guard readingView else { return false }
+            switch pane {
+            case .sidebar where sidebarShown: return false   // there they move through the folders
+            case .search: return false                       // a text field keeps its keys
+            default: break
+            }
         }
         previewScrollView?.scrollByLines(down: down)
-        return true   // even with nothing to scroll: never change files out of sight
+        return true   // even with nothing to scroll: never change files from here
+    }
+
+    /// Whether you've clicked into the PDF, the text or Quick Look.
+    private var previewHasKeyboard: Bool {
+        let responder = nsWindow?.firstResponder
+        if let text = textFind.textView, text === responder { return true }
+        var view = responder as? NSView
+        while let current = view {
+            if current is PDFView || current is QLPreviewView { return true }
+            view = current.superview
+        }
+        return false
     }
 
     /// What scrolls in the preview: the PDF, the text, or Quick Look's own view if it has one.

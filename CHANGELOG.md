@@ -5,7 +5,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 
 ## 0.4
 
-- In Reading View, ⌃N and ⌃P scroll the preview instead of moving to another file in the hidden list.
+- ⌃N and ⌃P scroll the preview once you've clicked into it. In Reading View they always do, instead of moving to another file in the hidden list.
 - Rename files where they are, as in Finder: press Return (or choose **Rename…**) and the name is selected in the list, ready to type over. Return keeps it, Esc cancels. **Edit ▸ Undo** (⌘Z) gives the old name back.
 - Fixed: changing only the capitals of a name (notes to Notes) was refused.
 - Renaming edits only a file's name: the extension is shown beside it and stays as it is (change it in Finder).
