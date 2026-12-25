@@ -65,7 +65,7 @@ final class PageLabelsModel {
             guard let data = try? Data(contentsOf: url.resolvingSymlinksInPath()),
                   let structure = try? PDFStructure(bytes: [UInt8](data)),
                   let ranges = try? structure.pageLabelRanges() else { return ("its page labels can’t be read", [], 0) }
-            return (nil, ranges, structure.pages.count)
+            return (nil, ranges, structure.pageCount)
         }.value
         if let why = result.refusal {
             state = .refused(why)

@@ -149,8 +149,6 @@ struct PDFUpdateTests {
         #expect(try Data(contentsOf: backups.folder.appendingPathComponent(copies[0])) == original)
     }
 
-    /// The preview keeps one URL for the file; its fingerprint after a save must be the new
-    /// file's, or Trouvé takes its own save for another app's and opens the PDF again.
     @Test(arguments: [false, true]) func setsAndRemovesPageLabels(streams: Bool) throws {
         let url = try streams ? streamPDF() : classicPDF()
         let count = try #require(PDFDocument(url: url)).pageCount
@@ -187,6 +185,8 @@ struct PDFUpdateTests {
         #expect(try Data(contentsOf: url) == original)
     }
 
+    /// The preview keeps one URL for the file; its fingerprint after a save must be the new
+    /// file's, or Trouvé takes its own save for another app's and opens the PDF again.
     @Test func fingerprintOfAKeptURLSeesTheSave() throws {
         let url = try classicPDF()
         _ = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])   // cached on this URL
