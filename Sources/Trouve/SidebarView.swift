@@ -176,6 +176,7 @@ private struct FolderRowView: View {
             Button("Reveal in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.path)])
             }
+            QuickActionsMenu(urls: [URL(fileURLWithPath: row.path, isDirectory: true)])
             if row.hasChildren {
                 Divider()
                 Button("Unfold Everything Inside") {

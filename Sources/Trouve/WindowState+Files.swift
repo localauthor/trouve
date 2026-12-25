@@ -85,8 +85,13 @@ extension WindowState {
         selectSidebar(.folder(parent))
     }
 
+    /// Where these files are (BookOrbit ebooks have none).
+    func fileURLs(_ ids: Set<Int64>) -> [URL] {
+        items(ids).filter { !EbookShelves.isEbook($0) }.map(\.url)
+    }
+
     func revealInFinder(_ ids: Set<Int64>) {
-        let urls = items(ids).filter { !EbookShelves.isEbook($0) }.map(\.url)
+        let urls = fileURLs(ids)
         if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
     }
 

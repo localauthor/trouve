@@ -117,6 +117,7 @@ The build is signed only for this Mac. If you copy `Trouvé.app` to another Mac,
 | Copy text from a PDF | PDFs open in a PDF viewer: drag across text and press ⌘C. (Other files use Quick Look, where copying may not work.) |
 | Open a file | Double-click, or ⌘O |
 | Show in Finder | ⇧⌘R, or right-click ▸ Reveal in Finder |
+| Run your own quick actions | Right-click files or folders ▸ **Quick Actions**. It lists the Automator quick actions on your Mac that take those files, as Finder does; Trouvé comes with none. ⌘Z in Trouvé doesn't undo what an action changes. |
 | Read without the rest | **View ▸ Reading View** (⌃⌥R, or the glasses in the toolbar): only the preview shows. The same again brings back the sidebar, list and details as they were (Esc doesn't). ⌃⌥S there shows or hides just the sidebar, ⌃⌥I just the details. ⌘F there goes to the find box above the preview; ⌘L leaves Reading View and searches all folders. Each window has its own; Trouvé always opens in the normal view. |
 | Exclude folders | **Trouvé ▸ Settings… ▸ Excluded Folders** |
 | Start the index over | **Index ▸ Rebuild Index** |
