@@ -2,19 +2,32 @@ import Testing
 @testable import TrouveCore
 
 @Suite struct RenamedNameTests {
-    @Test(arguments: [
-        ("a.pdf", "Essay", "Essay.pdf"),
-        ("a.pdf", "Essay.", "Essay.pdf"),
-        ("a.pdf", "Poems, Vol. 2", "Poems, Vol. 2.pdf"),
-        ("a.pdf", "J.Smith", "J.Smith.pdf"),
-        ("a.pdf", "Draft v2.1", "Draft v2.1.pdf"),
-        ("a.pdf", "Essay.PDF", "Essay.PDF"),
-        ("notes.txt", "notes.md", "notes.md"),
-        ("notes.txt", "notes.org", "notes.org"),
-        ("README", "Read me", "Read me"),
-        ("Vol. 2", "Vol. 3", "Vol. 3"),
-    ])
-    func keepsTheExtensionLeftOff(original: String, typed: String, expected: String) {
-        #expect(RenamedName.keepingExtension(of: original, in: typed) == expected)
+    @Test func onlyTheBaseIsEdited() {
+        let name = RenamedName("Poems, Vol. 1.pdf")
+        #expect(name.base == "Poems, Vol. 1")
+        #expect(name.ending == "pdf")
+        #expect(name.name(with: "Poems, Vol. 2") == "Poems, Vol. 2.pdf")
+        #expect(name.name(with: "J.Smith") == "J.Smith.pdf")
+        #expect(name.name(with: "notes.md") == "notes.md.pdf")
+    }
+
+    @Test func theExtensionIsNotAddedTwice() {
+        let name = RenamedName("a.PDF")
+        #expect(name.name(with: "Essay.pdf") == "Essay.PDF")
+        #expect(name.name(with: "Essay.") == "Essay.PDF")
+        #expect(name.name(with: ".pdf") == "")
+        #expect(name.name(with: "  ") == "")
+    }
+
+    @Test(arguments: ["README", "Vol. 2", ".profile", "Draft."])
+    func aNameWithoutAnExtensionIsEditedWhole(original: String) {
+        let name = RenamedName(original)
+        #expect(name.base == original)
+        #expect(name.ending == nil)
+        #expect(name.name(with: "notes.md") == "notes.md")
+    }
+
+    @Test func aFolderHasNoExtension() {
+        #expect(RenamedName("site.old", isFolder: true).base == "site.old")
     }
 }

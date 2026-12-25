@@ -511,30 +511,42 @@ private struct RenameSheet: View {
     @Environment(WindowState.self) private var state
     @Environment(\.dismiss) private var dismiss
     let item: FileItem
-    @State private var name = ""
+    /// The name without its extension, which can't be changed here.
+    @State private var typed = ""
+    @State private var original = RenamedName("")
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Rename “\(item.name)”").font(.headline)
-            TextField("Name", text: $name)
-                .frame(width: 340)
-                .onSubmit(commit)
+            HStack(spacing: 4) {
+                TextField("Name", text: $typed)
+                    .onSubmit(commit)
+                if let ending = original.ending {
+                    Text(".\(ending)").foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 340)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Rename", action: commit)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(original.name(with: typed).isEmpty)
             }
         }
         .padding(20)
-        .onAppear { name = item.name }
+        .onAppear {
+            let values = try? item.url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+            original = RenamedName(item.name,
+                                   isFolder: values?.isDirectory == true && values?.isPackage != true)
+            typed = original.base
+        }
     }
 
     private func commit() {
         dismiss()
-        state.rename(item, to: name)
+        state.rename(item, to: original.name(with: typed))
     }
 }
 
