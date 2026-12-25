@@ -50,9 +50,9 @@ public final class PDFStructure {
         }
     }
 
-    /// The `Size` of the newest trailer. (Some writers get it wrong: see `firstFree`.)
     public var pageCount: Int { pages.count }
 
+    /// The `Size` of the newest trailer. (Some writers get it wrong: see `firstFree`.)
     public var size: Int { trailer["Size"]?.int ?? 0 }
 
     /// The first object number free for new objects: the trailer's `Size`, or past the highest
