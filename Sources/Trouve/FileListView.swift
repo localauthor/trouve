@@ -28,7 +28,7 @@ struct FileListView: View {
                 Table(of: FileItem.self, selection: $state.selection, sortOrder: $state.sortOrder,
                       columnCustomization: $columns) {
                     TableColumn("Name", value: \.name) { item in
-                        NameCell(item: item, showExcerpt: showExcerpts)
+                        NameCell(item: item, showExcerpt: showExcerpts, state: state)
                     }
                     .width(min: 120, ideal: ColumnDefaults.name)
                     .customizationID("name")
@@ -114,7 +114,7 @@ struct FileListView: View {
                 }
                 // Widths aren't kept by `columns`, so they're saved separately (see ColumnWidths.swift).
                 // Before `.id`, so a rebuilt table gets its widths back too.
-                .background(ColumnWidthKeeper(customization: columns))
+                .background(ColumnWidthKeeper(customization: columns) { state.listTable = $0 })
                 // A fresh identity after a big change: rebuilding is much faster than diffing.
                 // Likewise on going to or from a shelf, whose rows come from another list.
                 .id([String(state.tableGeneration), state.shownShelf?.id ?? ""])
@@ -212,10 +212,6 @@ struct FileListView: View {
                 }
                 .help(state.infoShown ? "Hide the file's details (⌃⌥I)" : "Show the file's details (⌃⌥I)")
             }
-        }
-        .sheet(item: $state.renameTarget) { item in
-            RenameSheet(item: item)
-                .environment(state)
         }
         .sheet(item: $state.tagEditTarget) { edit in
             TagEditorSheet(edit: edit)
@@ -406,6 +402,8 @@ private struct NameCell: View {
     let item: FileItem
     /// Whether to show the search snippet (passed in: cells mustn't read the environment).
     let showExcerpt: Bool
+    /// To edit the name in place (passed in, for the same reason).
+    let state: WindowState
 
     var body: some View {
         HStack(spacing: 6) {
@@ -423,21 +421,25 @@ private struct NameCell: View {
                     .frame(width: 16, height: 16)
             }
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(item.name).lineLimit(1)
-                    // Searching all databases: which ones the file is in.
-                    ForEach(item.databases, id: \.self) { name in
-                        Text(name)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
-                            .lineLimit(1)
-                            .fixedSize()
+                if let edit = state.renaming, edit.item.id == item.id {
+                    RenameField(edit: edit, state: state)
+                } else {
+                    HStack(spacing: 6) {
+                        Text(item.name).lineLimit(1)
+                        // Searching all databases: which ones the file is in.
+                        ForEach(item.databases, id: \.self) { name in
+                            Text(name)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(.quaternary, in: Capsule())
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
                 if showExcerpt, let snippet = item.snippet {
                     Text(snippet)
                         .font(.caption)
@@ -503,50 +505,6 @@ private struct StatusBar: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(.bar)
-    }
-}
-
-/// The little window that asks for a new name.
-private struct RenameSheet: View {
-    @Environment(WindowState.self) private var state
-    @Environment(\.dismiss) private var dismiss
-    let item: FileItem
-    /// The name without its extension, which can't be changed here.
-    @State private var typed = ""
-    @State private var original = RenamedName("")
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Rename “\(item.name)”").font(.headline)
-            HStack(spacing: 4) {
-                TextField("Name", text: $typed)
-                    .onSubmit(commit)
-                if let ending = original.ending {
-                    Text(".\(ending)").foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 340)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Rename", action: commit)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(original.name(with: typed).isEmpty)
-            }
-        }
-        .padding(20)
-        .onAppear {
-            let values = try? item.url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
-            original = RenamedName(item.name,
-                                   isFolder: values?.isDirectory == true && values?.isPackage != true)
-            typed = original.base
-        }
-    }
-
-    private func commit() {
-        dismiss()
-        state.rename(item, to: original.name(with: typed))
     }
 }
 

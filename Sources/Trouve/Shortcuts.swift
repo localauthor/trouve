@@ -244,7 +244,11 @@ final class KeyboardRouter {
         guard monitor == nil else { return }
         // A click means you moved the keyboard yourself (see SearchTypingGuard.swift).
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
-            MainActor.assumeIsolated { AppModel.shared.windowState(for: event.window)?.typing = nil }
+            MainActor.assumeIsolated {
+                let state = AppModel.shared.windowState(for: event.window)
+                state?.typing = nil
+                state?.endRenameOnClick(event)
+            }
             return event
         }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -257,8 +261,10 @@ final class KeyboardRouter {
     private func handle(_ event: NSEvent) -> Bool {
         let model = AppModel.shared
         guard let state = model.windowState(for: event.window),   // not in Settings or other windows
-              event.window?.attachedSheet == nil else { return false }   // not while the Rename sheet is open
+              event.window?.attachedSheet == nil else { return false }   // not while a sheet is open
         state.noteKey(event)
+        // Editing a file's name: its keys are its own (only ⌘ shortcuts still work).
+        if state.isTypingName && !event.modifierFlags.contains(.command) { return false }
         guard let shortcut = Shortcut(event: event) else { return false }
 
         let pane = state.currentPane()

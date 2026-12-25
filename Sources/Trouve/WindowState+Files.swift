@@ -112,7 +112,17 @@ extension WindowState {
 
     func beginRename(_ ids: Set<Int64>) {
         guard ids.count == 1, let item = items(ids).first, !EbookShelves.isEbook(item) else { return }
-        renameTarget = item
+        guard renaming?.item.id != item.id else { return }
+        endRename(commit: true)
+        if readingView { readingView = false }   // the list is hidden there
+        selection = [item.id]
+        renaming = Renaming(item: item)
+        // A row out of sight has no field to type in.
+        let rows = shownShelf != nil ? shownFiles : displayed
+        if let row = rows.firstIndex(where: { $0.id == item.id }), let table = listTable, table.window != nil,
+           row < table.numberOfRows {
+            table.scrollRowToVisible(row)
+        }
     }
 
     func rename(_ item: FileItem, to newName: String) {
@@ -122,18 +132,30 @@ extension WindowState {
             errorMessage = "A name can't contain “/” or start with a dot."
             return
         }
-        let destination = item.url.deletingLastPathComponent().appendingPathComponent(name)
-        guard !FileManager.default.fileExists(atPath: destination.path) else {
-            errorMessage = "There is already an item named “\(name)” in that folder."
+        move(item.url, to: item.url.deletingLastPathComponent().appendingPathComponent(name), in: session)
+    }
+
+    /// Gives a file its new name. Edit ▸ Undo (⌘Z) gives the old one back, and redo the new.
+    private func move(_ url: URL, to destination: URL, in session: DatabaseSession) {
+        guard !FileManager.default.fileExists(atPath: destination.path)
+                || FileName.isRecapitalizing(url, as: destination) else {
+            errorMessage = "There is already an item named “\(destination.lastPathComponent)” in that folder."
             return
         }
         do {
-            try FileManager.default.moveItem(at: item.url, to: destination)
-            session.fileMoved(from: item.path, to: destination.path)
-            session.indexer.update(paths: [item.path: false, destination.path: false])
+            try FileName.move(url, to: destination)
         } catch {
-            errorMessage = "Couldn't rename “\(item.name)”: \(error.localizedDescription)"
+            errorMessage = "Couldn't rename “\(url.lastPathComponent)”: \(error.localizedDescription)"
+            return
         }
+        session.fileMoved(from: url.path, to: destination.path)
+        session.indexer.update(paths: [url.path: false, destination.path: false])
+        guard let undoManager = nsWindow?.undoManager else { return }
+        // Registered while undoing, this becomes the redo.
+        undoManager.registerUndo(withTarget: self) { state in
+            MainActor.assumeIsolated { state.move(destination, to: url, in: session) }
+        }
+        undoManager.setActionName("Rename")
     }
 
     /// Moves files to the Trash (never deletes them outright).
