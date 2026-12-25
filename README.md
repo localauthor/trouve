@@ -217,7 +217,7 @@ All of these can be changed in **Trouvé ▸ Settings… (⌘,) ▸ Shortcuts**:
 | **In the file list** | |
 | Next / previous file | ⌃N / ⌃P (↓ / ↑ always work too) |
 | Quick Look | Space, or ⌘Y (↑ ↓ keep working while it's open) |
-| Rename | Return (the extension stays as it is) |
+| Rename | Return, then type the new name in the list and press Return (Esc cancels; the extension stays as it is) |
 | Move to Trash (never deleted outright; ⌘Z puts it back) | ⌘⌫ |
 
 A few notes:
@@ -391,7 +391,8 @@ Protocol](https://modelcontextprotocol.io), so other assistants that support it 
 | `FolderTree.swift` | Which subfolders each folder has, and which are unfolded |
 | `Shortcuts.swift` | Keyboard shortcuts: the list of actions, their default keys, and the code that catches key presses |
 | `WindowState+Navigation.swift` | What each keyboard action does (moving through folders, folding, switching panes) |
-| `FileListView.swift` | Middle pane: table (rows can be dragged out), search box, status bar, rename sheet |
+| `FileListView.swift` | Middle pane: table (rows can be dragged out), search box, status bar |
+| `InlineRename.swift` | Editing a file's name in place, in the list and the cover grid |
 | `TagEditor.swift`, `TagChoices.swift` | Adding and removing Finder tags, and the Tags window |
 | `Reading.swift` | Reading shelves: placing files, the sidebar rows, the cover grid, remembering the last page |
 | `ReadingSettings.swift` | Settings ▸ Reading: adding, renaming (and retagging) and ordering shelves |

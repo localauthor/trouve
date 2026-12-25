@@ -427,7 +427,7 @@ struct CoverGrid: View {
                           alignment: .leading, spacing: 22) {
                     ForEach(items) { item in
                         CoverCell(item: item, lastPage: lastPages[item.path],
-                                  selected: state.selection.contains(item.id))
+                                  selected: state.selection.contains(item.id), state: state)
                             .id(item.id)
                             .onTapGesture { click(item, in: items) }
                             .contextMenu { FileMenu(state: state, ids: menuIDs(for: item)) }
@@ -444,6 +444,9 @@ struct CoverGrid: View {
                     }
                 }
                 .padding(20)
+            }
+            .onChange(of: state.renaming?.item.id) {
+                if let id = state.renaming?.item.id { scroller.scrollTo(id) }
             }
             .onChange(of: state.selection) {
                 if let id = state.selection.first, state.selection.count == 1 { scroller.scrollTo(id) }
@@ -471,6 +474,7 @@ struct CoverGrid: View {
         .focusEffectDisabled()
         .focused(focus, equals: .list)
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            if state.isTypingName { return .ignored }
             switch press.key {
             case .leftArrow: state.moveSelection(within: items, by: -1)
             case .rightArrow: state.moveSelection(within: items, by: 1)
@@ -495,6 +499,7 @@ struct CoverGrid: View {
     }
 
     private func click(_ item: FileItem, in items: [FileItem]) {
+        if state.renaming?.item.id == item.id { return }   // a click in its name
         focus.wrappedValue = .list
         let event = NSApp.currentEvent
         if event?.clickCount == 2 {
@@ -574,6 +579,7 @@ private struct CoverCell: View {
     let item: FileItem
     let lastPage: LastPage?
     let selected: Bool
+    let state: WindowState
     @State private var cover: NSImage?
 
     private var isEbook: Bool { EbookShelves.isEbook(item) }
@@ -617,10 +623,14 @@ private struct CoverCell: View {
             .frame(height: 160, alignment: .bottom)
             .padding(4)
             .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor.opacity(0.25) : .clear))
-            Text(isEbook ? item.name : item.url.deletingPathExtension().lastPathComponent)
-                .font(.callout)
-                .lineLimit(2)
-                .foregroundStyle(selected ? Color.accentColor : .primary)
+            if let edit = state.renaming, edit.item.id == item.id {
+                RenameField(edit: edit, state: state)
+            } else {
+                Text(isEbook ? item.name : item.url.deletingPathExtension().lastPathComponent)
+                    .font(.callout)
+                    .lineLimit(2)
+                    .foregroundStyle(selected ? Color.accentColor : .primary)
+            }
             Text(isEbook ? EbookShelves.shared.byline(of: item) : (lastPage?.text() ?? " "))
                 .font(.caption)
                 .foregroundStyle(.secondary)

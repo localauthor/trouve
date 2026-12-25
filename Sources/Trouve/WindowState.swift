@@ -74,7 +74,10 @@ final class WindowState {
     private(set) var searchProblem: String?
     /// The search matched more files than the list shows (see `IndexDatabase.listLimit`).
     private(set) var searchWasCut = false
-    var renameTarget: FileItem?
+    /// The file whose name is being edited (see InlineRename.swift).
+    var renaming: Renaming?
+    /// The table behind the list, to scroll to a name being edited.
+    @ObservationIgnored weak var listTable: NSTableView?
     /// The New Database or Manage Databases sheet, when it's open.
     var databaseSheet: DatabaseSheet?
     var tagEditTarget: TagEdit?
@@ -176,7 +179,7 @@ final class WindowState {
         session = other
         other.addObserver(self)
         // Close what belonged to the old database, and forget its files.
-        renameTarget = nil
+        renaming = nil
         tagEditTarget = nil
         savedSearchNaming = nil
         smartFolderEditing = nil
@@ -745,6 +748,8 @@ final class WindowState {
     }
 
     private func selectionChanged() {
+        // Something else got selected (not by a click, which renames first): leave the name as it was.
+        if let renaming, selection != [renaming.item.id] { endRename(commit: false) }
         // Nor can one be selected while a BookOrbit list covers them (↓ in the search box, ⌃N).
         if selectedBookOrbitList != nil && !selection.isEmpty {
             selection = []

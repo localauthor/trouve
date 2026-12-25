@@ -27,10 +27,15 @@ enum ColumnDefaults {
 struct ColumnWidthKeeper: NSViewRepresentable {
     /// Passed in only so a change of shown columns calls `updateNSView`, which re-applies widths.
     let customization: TableColumnCustomization<FileItem>
+    /// Told which table it is, once found.
+    let found: (NSTableView) -> Void
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        DispatchQueue.main.async { context.coordinator.attach(near: view) }
+        DispatchQueue.main.async {
+            context.coordinator.attach(near: view)
+            if let table = context.coordinator.table { found(table) }
+        }
         return view
     }
 
@@ -46,7 +51,7 @@ struct ColumnWidthKeeper: NSViewRepresentable {
 
     @MainActor
     final class Coordinator {
-        private weak var table: NSTableView?
+        private(set) weak var table: NSTableView?
         private var observers: [NSObjectProtocol] = []
         /// True while widths are being set from the saved ones, so those changes aren't saved.
         private var applying = false

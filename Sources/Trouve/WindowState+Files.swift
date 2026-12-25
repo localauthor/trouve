@@ -112,7 +112,17 @@ extension WindowState {
 
     func beginRename(_ ids: Set<Int64>) {
         guard ids.count == 1, let item = items(ids).first, !EbookShelves.isEbook(item) else { return }
-        renameTarget = item
+        guard renaming?.item.id != item.id else { return }
+        endRename(commit: true)
+        if readingView { readingView = false }   // the list is hidden there
+        selection = [item.id]
+        renaming = Renaming(item: item)
+        // A row out of sight has no field to type in.
+        let rows = shownShelf != nil ? shownFiles : displayed
+        if let row = rows.firstIndex(where: { $0.id == item.id }), let table = listTable, table.window != nil,
+           row < table.numberOfRows {
+            table.scrollRowToVisible(row)
+        }
     }
 
     func rename(_ item: FileItem, to newName: String) {
