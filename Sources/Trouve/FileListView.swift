@@ -123,27 +123,7 @@ struct FileListView: View {
                     UserDefaults.standard.set(try? JSONEncoder().encode(new), forKey: DefaultsKey.fileListColumns)
                 }
                 .contextMenu(forSelectionType: Int64.self) { ids in
-                    if !ids.isEmpty {
-                        let onlyEbooks = state.onlyEbooks(ids)
-                        Button(onlyEbooks ? BookOrbit.shared.openTitle : "Open") { state.open(ids) }
-                        if !onlyEbooks {
-                            Button("Reveal in Finder") { state.revealInFinder(ids) }
-                            Button("Reveal in Sidebar") { state.revealInSidebar(ids) }
-                                .disabled(ids.count != 1)
-                            Button("Quick Look") { state.selection = ids; state.toggleQuickLook() }
-                            Divider()
-                            Button("Rename…") { state.beginRename(ids) }
-                                .disabled(ids.count != 1)
-                            if !state.onlyFolders(ids) { Button("Tags…") { state.beginEditingTags(ids) } }
-                            if state.hasPDF(ids) { Button("Copy Highlights and Notes") { state.copyHighlights(ids) } }
-                            QuickActionsMenu(urls: state.fileURLs(ids))
-                        }
-                        ReadingMenu(state: state, ids: ids)
-                        if !onlyEbooks {
-                            Divider()
-                            Button("Move to Trash") { state.moveToTrash(ids) }
-                        }
-                    }
+                    if !ids.isEmpty { FileMenu(state: state, ids: ids, inList: true) }   // see Reading.swift
                 } primaryAction: { ids in
                     state.open(ids)   // double-click
                 }

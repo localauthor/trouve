@@ -50,6 +50,8 @@ public final class PDFStructure {
         }
     }
 
+    public var pageCount: Int { pages.count }
+
     /// The `Size` of the newest trailer. (Some writers get it wrong: see `firstFree`.)
     public var size: Int { trailer["Size"]?.int ?? 0 }
 

@@ -5,6 +5,8 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 
 ## 0.4
 
+- Right-click a PDF ▸ **Edit Page Labels…** changes the page numbers it shows (i, ii, iii for a preface, 1 from the first chapter). They're saved into the PDF the way highlights are, without rewriting what's in it.
+- The right-click menu of files is grouped: opening and finding them, then organizing them, then what's inside a PDF, then the Trash. The cover grid's is in the same order.
 - Right-click files or folders ▸ **Quick Actions** runs your own Automator quick actions, the ones Finder would offer for them.
 - Smart folders have a new rule, **PDF Text is missing**, that lists the PDFs to run through text recognition (OCR): those with no text, and scans where only a cover sheet or a notice has some. A PDF leaves the folder once its text is there. Details now says so for the second kind too.
 - Fixed: some PDFs, many of them from JSTOR, were searchable only up to a certain point, often just the cover sheet. Trouvé finds them and reads them again by itself, once.

@@ -17,7 +17,7 @@ public struct PDFMarkID: Equatable, Sendable {
     }
 }
 
-/// A change to a PDF's highlights and notes.
+/// A change to a PDF: its highlights and notes, or its page labels.
 public enum PDFEdit: Sendable {
     /// `lines` are the highlighted lines' rectangles, in page space. `name` is its unique
     /// name (/NM), to find it again.
@@ -27,15 +27,19 @@ public enum PDFEdit: Sendable {
     /// A highlight's (or note's) text; empty removes it from a highlight.
     case setText(page: Int, mark: PDFMarkID, text: String)
     case remove(page: Int, mark: PDFMarkID)
+    /// The whole list of page label ranges, in page order; empty removes the labels.
+    case setPageLabels([PageLabelRange])
 
-    var page: Int {
+    /// The page whose annotations change; nil when no page's do.
+    var page: Int? {
         switch self {
         case .addHighlight(let page, _, _, _, _), .addNote(let page, _, _, _, _), .setText(let page, _, _), .remove(let page, _): page
+        case .setPageLabels: nil
         }
     }
 }
 
-/// Saves highlights and notes into a PDF the way PDF Expert and Acrobat do: by appending the
+/// Saves highlights, notes and page labels into a PDF the way PDF Expert and Acrobat do: by appending the
 /// new and changed objects to the end of the file (an "incremental update"). Nothing already
 /// in the file is rewritten, so the file grows by a few hundred bytes, not by re-encoding it.
 ///
@@ -170,10 +174,12 @@ public enum PDFUpdate {
     /// The bytes to append to the file for this change.
     static func appended(_ edit: PDFEdit, to structure: PDFStructure) throws(Problem) -> [UInt8] {
         do {
-            let page = structure.pages[safe: edit.page] ?? (-1, -1)
-            guard page.number > 0 else { throw Problem.checkFailed("no page \(edit.page + 1)") }
-            var pageDictionary = try structure.page(edit.page)
-            var annotations = try structure.annotations(onPage: edit.page).map { PDFValue.reference($0.number, $0.generation) }
+            if case .setPageLabels(let ranges) = edit { return try labelled(ranges, structure) }
+            let index = edit.page ?? -1
+            let page = structure.pages[safe: index] ?? (-1, -1)
+            guard page.number > 0 else { throw Problem.checkFailed("no page \(index + 1)") }
+            var pageDictionary = try structure.page(index)
+            var annotations = try structure.annotations(onPage: index).map { PDFValue.reference($0.number, $0.generation) }
             var objects: [(number: Int, generation: Int, value: PDFValue)] = []
             var next = structure.firstFree
             let pageRef = PDFValue.reference(page.number, page.generation)
@@ -193,7 +199,7 @@ public enum PDFUpdate {
                 objects.append((annotation, 0, .dictionary(note(at: point, text: text, author: author, name: name, page: pageRef))))
                 annotations.append(.reference(annotation, 0))
             case .setText(_, let mark, let text):
-                let (number, generation, dictionary) = try find(mark, onPage: edit.page, in: structure)
+                let (number, generation, dictionary) = try find(mark, onPage: index, in: structure)
                 var changed = dictionary
                 changed["Contents"] = text.isEmpty ? nil : .text(text)
                 // The same text with formatting, as Acrobat keeps it: it would go on showing the old one.
@@ -201,8 +207,10 @@ public enum PDFUpdate {
                 changed["M"] = .string(Array(dateString().utf8))
                 objects.append((number, generation, .dictionary(changed)))
             case .remove(_, let mark):
-                let (number, generation, dictionary) = try find(mark, onPage: edit.page, in: structure)
+                let (number, generation, dictionary) = try find(mark, onPage: index, in: structure)
                 annotations.removeAll { $0 == .reference(number, generation) || $0 == dictionary["Popup"] }
+            case .setPageLabels:
+                break   // done above
             }
             if case .setText = edit {} else {
                 pageDictionary["Annots"] = .array(annotations)
@@ -214,6 +222,22 @@ public enum PDFUpdate {
         } catch {
             throw .cantEdit(reason(error))
         }
+    }
+
+    /// The new catalog, with these page labels. The catalog is the only object that changes.
+    private static func labelled(_ ranges: [PageLabelRange], _ structure: PDFStructure) throws -> [UInt8] {
+        // The standard wants a range at the first page, and each range after the one before.
+        guard ranges.isEmpty || ranges[0].start == 0,
+              zip(ranges, ranges.dropFirst()).allSatisfy({ $0.start < $1.start }),
+              ranges.allSatisfy({ $0.start < structure.pages.count && $0.firstNumber >= 1 }) else {
+            throw Problem.checkFailed("the page ranges don’t fit this PDF")
+        }
+        guard let (number, generation) = structure.trailer["Root"]?.reference,
+              var catalog = try structure.object(number, generation).dictionary else {
+            throw PDFStructure.Refusal.damaged("no catalog")
+        }
+        catalog["PageLabels"] = ranges.isEmpty ? nil : PageLabelRange.tree(ranges)
+        return section([(number, generation, .dictionary(catalog))], after: structure, nextFree: structure.firstFree)
     }
 
     private static func find(_ mark: PDFMarkID, onPage page: Int, in structure: PDFStructure) throws -> (Int, Int, PDFDictionary) {
@@ -349,8 +373,8 @@ public enum PDFUpdate {
                 throw .checkFailed("annotations on page \(index + 1) changed")
             }
         }
-        let was = old.page(at: edit.page)?.annotations ?? []
-        let now = new.page(at: edit.page)?.annotations ?? []
+        let was = edit.page.flatMap { old.page(at: $0)?.annotations } ?? []
+        let now = edit.page.flatMap { new.page(at: $0)?.annotations } ?? []
         switch edit {
         case .addHighlight(_, let lines, _, _, _):
             let bounds = lines.dropFirst().reduce(lines[0]) { $0.union($1) }
@@ -367,6 +391,15 @@ public enum PDFUpdate {
             }
         case .remove(_, let mark):
             guard now.count < was.count, !now.contains(where: { matches($0, mark) }) else { throw .checkFailed("it wasn’t removed") }
+        case .setPageLabels(let ranges):
+            guard (try? after.pageLabelRanges()) == ranges else { throw .checkFailed("the page labels don’t read back") }
+            // PDFKit shows the same labels (letters and empty labels it may write its own way).
+            let labels = PageLabelRange.labels(ranges, pageCount: new.pageCount)
+            for (index, range) in ranges.enumerated() where [.decimal, .romanLower, .romanUpper].contains(range.style) {
+                guard new.page(at: range.start)?.label == labels[range.start] else {
+                    throw .checkFailed("PDFKit reads range \(index + 1) differently")
+                }
+            }
         }
         // 4. qpdf, if it's installed, finds nothing the original didn't have.
         if let qpdf = ["/opt/homebrew/bin/qpdf", "/usr/local/bin/qpdf"].first(where: FileManager.default.isExecutableFile) {
@@ -389,8 +422,9 @@ public enum PDFUpdate {
     /// still a page. (Catches new objects that took an existing object's number.)
     static func checkUnchanged(before: PDFStructure, after: PDFStructure, edit: PDFEdit) throws(Problem) {
         var rewritten: Set<Int> = []
-        if let page = before.pages[safe: edit.page] { rewritten.insert(page.number) }
-        if case .setText = edit, let marks = try? before.annotations(onPage: edit.page) {
+        if let index = edit.page, let page = before.pages[safe: index] { rewritten.insert(page.number) }
+        if case .setPageLabels = edit, let catalog = before.trailer["Root"]?.reference { rewritten.insert(catalog.0) }
+        if case .setText = edit, let index = edit.page, let marks = try? before.annotations(onPage: index) {
             rewritten.formUnion(marks.map(\.number))
         }
         for (number, entry) in before.entries where after.entries[number] != entry && !rewritten.contains(number) {
