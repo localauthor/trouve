@@ -26,15 +26,13 @@ struct ReadingSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             List(selection: $selection) {
-                // By shelf, not by position: a row being removed is still asked for its icon, and
-                // its name field still saves as it loses the keyboard.
-                ForEach(shelves) { shelf in
-                    ShelfSettingsRow(symbol: symbol(of: shelf), name: shelf.title, shelfID: shelf.id,
-                                     number: ShelfSettings.usable(shelves).firstIndex { $0.id == shelf.id }.map { $0 + 1 },
-                                     problem: { problem(naming: shelf.id, $0) },
-                                     rename: { rename(shelf.id, to: $0) })
-                        .id("\(shelf.id) \(reset)")
-                        .tag(shelf.id)
+                ForEach(Array(shelves.indices), id: \.self) { index in
+                    ShelfSettingsRow(symbol: $shelves[index].symbol, name: shelves[index].title, shelfID: shelves[index].id,
+                                     number: ShelfSettings.usable(shelves).firstIndex { $0.id == shelves[index].id }.map { $0 + 1 },
+                                     problem: { problem(naming: shelves[index].id, $0) },
+                                     rename: { rename(shelves[index].id, to: $0) })
+                        .id("\(shelves[index].id) \(reset)")
+                        .tag(shelves[index].id)
                 }
                 .onMove { shelves.move(fromOffsets: $0, toOffset: $1) }
             }
@@ -116,12 +114,6 @@ struct ReadingSettings: View {
         } message: {
             Text(problem ?? "")
         }
-    }
-
-    private func symbol(of shelf: Shelf) -> Binding<String> {
-        Binding(get: { shelf.symbol }, set: { new in
-            if let index = shelves.firstIndex(where: { $0.id == shelf.id }) { shelves[index].symbol = new }
-        })
     }
 
     /// Why a shelf can't have this name, if it can't.
