@@ -527,27 +527,42 @@ extension WindowState {
     }
 }
 
-/// The right-click menu of a file in the cover grid (the list has its own, the same).
-private struct FileMenu: View {
+/// The right-click menu of files, in the list and in the cover grid: open and find them, then
+/// organize them, then what's inside a PDF, then the Trash.
+struct FileMenu: View {
     let state: WindowState
     let ids: Set<Int64>
+    /// In the list, which can also rename a file and show it in the sidebar.
+    var inList = false
 
     var body: some View {
-        let onlyEbooks = state.onlyEbooks(ids)
-        Button(onlyEbooks ? BookOrbit.shared.openTitle : "Open") { state.open(ids) }
-        if !onlyEbooks {
-            Button("Reveal in Finder") { state.revealInFinder(ids) }
+        if state.onlyEbooks(ids) {
+            Button(BookOrbit.shared.openTitle) { state.open(ids) }
+            Divider()
+            ReadingMenu(state: state, ids: ids)
+        } else {
+            Button("Open") { state.open(ids) }
             Button("Quick Look") { state.selection = ids; state.toggleQuickLook() }
-        }
-        Divider()
-        ReadingMenu(state: state, ids: ids)
-        if !onlyEbooks {
-            Button("Tags…") { state.beginEditingTags(ids) }
-            if state.hasPDF(ids) { Button("Copy Highlights and Notes") { state.copyHighlights(ids) } }
-            if ids.count == 1, state.hasPDF(ids), let url = state.fileURLs(ids).first {
-                Button("Edit Page Labels…") { PageLabelsWindow.shared.open(url) }
+            Button("Reveal in Finder") { state.revealInFinder(ids) }
+            if inList {
+                Button("Reveal in Sidebar") { state.revealInSidebar(ids) }
+                    .disabled(ids.count != 1)
             }
+            Divider()
+            if inList {
+                Button("Rename…") { state.beginRename(ids) }
+                    .disabled(ids.count != 1)
+            }
+            if !state.onlyFolders(ids) { Button("Tags…") { state.beginEditingTags(ids) } }
+            ReadingMenu(state: state, ids: ids)
             QuickActionsMenu(urls: state.fileURLs(ids))
+            if state.hasPDF(ids) {
+                Divider()
+                Button("Copy Highlights and Notes") { state.copyHighlights(ids) }
+                if ids.count == 1, let url = state.fileURLs(ids).first {
+                    Button("Edit Page Labels…") { PageLabelsWindow.shared.open(url) }
+                }
+            }
             Divider()
             Button("Move to Trash") { state.moveToTrash(ids) }
         }
