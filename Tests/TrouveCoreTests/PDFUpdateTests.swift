@@ -151,6 +151,42 @@ struct PDFUpdateTests {
 
     /// The preview keeps one URL for the file; its fingerprint after a save must be the new
     /// file's, or Trouvé takes its own save for another app's and opens the PDF again.
+    @Test(arguments: [false, true]) func setsAndRemovesPageLabels(streams: Bool) throws {
+        let url = try streams ? streamPDF() : classicPDF()
+        let count = try #require(PDFDocument(url: url)).pageCount
+        var ranges = [PageLabelRange(start: 0, style: .romanLower)]
+        if count > 1 { ranges.append(PageLabelRange(start: 1, prefix: "A-", firstNumber: 5)) }
+        let original = try Data(contentsOf: url)
+
+        try PDFUpdate.apply(.setPageLabels(ranges), to: url)
+
+        #expect(try Data(contentsOf: url).starts(with: original))
+        #expect(try PDFStructure(bytes: [UInt8](Data(contentsOf: url))).pageLabelRanges() == ranges)
+        let labelled = try #require(PDFDocument(url: url))
+        #expect((0..<count).map { labelled.page(at: $0)?.label } == PageLabelRange.labels(ranges, pageCount: count).map { Optional($0) })
+
+        try PDFUpdate.apply(.setPageLabels([]), to: url)
+        #expect(try PDFStructure(bytes: [UInt8](Data(contentsOf: url))).pageLabelRanges() == [])
+        #expect(PDFDocument(url: url)?.page(at: 0)?.label == "1")
+    }
+
+    @Test func pageLabelsInEveryStyle() {
+        #expect(PageLabelRange(start: 0, style: .romanUpper, firstNumber: 1944).label(at: 0) == "MCMXLIV")
+        #expect(PageLabelRange(start: 0, style: .lettersLower, firstNumber: 26).label(at: 1) == "aa")
+        #expect(PageLabelRange(start: 0, style: .none, prefix: "Cover").label(at: 3) == "Cover")
+        let ranges = [PageLabelRange(start: 0, style: .romanLower), PageLabelRange(start: 2)]
+        #expect(PageLabelRange.labels(ranges, pageCount: 4) == ["i", "ii", "1", "2"])
+    }
+
+    @Test func refusesRangesThatDontFit() throws {
+        let url = try classicPDF()
+        let original = try Data(contentsOf: url)
+        for ranges in [[PageLabelRange(start: 1)], [PageLabelRange(start: 0), PageLabelRange(start: 9)]] {
+            #expect(throws: PDFUpdate.Problem.self) { try PDFUpdate.apply(.setPageLabels(ranges), to: url) }
+        }
+        #expect(try Data(contentsOf: url) == original)
+    }
+
     @Test func fingerprintOfAKeptURLSeesTheSave() throws {
         let url = try classicPDF()
         _ = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])   // cached on this URL

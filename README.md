@@ -158,6 +158,7 @@ to hand it to Readest.
 | To… | Do this |
 |---|---|
 | Go to a page | ⌥⌘G in the PDF preview, then a page number or the page's printed label (`xii`, `214`) |
+| Change the page labels | Right-click a PDF ▸ **Edit Page Labels…**: one row for each run of pages (say `i, ii, iii` from PDF page 2 and `1, 2, 3` from page 13). Saved into the PDF like highlights, below. |
 | Highlight | Select text in the preview, then ⌃U (Edit ▸ Highlight Selection; change it in System Settings ▸ Keyboard ▸ Keyboard Shortcuts ▸ App Shortcuts), or right-click ▸ **Highlight** (or **Highlight in** ▸ a colour: yellow, green, blue, pink) |
 | Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ or a click elsewhere saves, Esc cancels |
 | Note on the page | Right-click ▸ **Add Note Here…**; click a note to read or change it |

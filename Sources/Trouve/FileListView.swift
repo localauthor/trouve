@@ -136,6 +136,9 @@ struct FileListView: View {
                                 .disabled(ids.count != 1)
                             if !state.onlyFolders(ids) { Button("Tags…") { state.beginEditingTags(ids) } }
                             if state.hasPDF(ids) { Button("Copy Highlights and Notes") { state.copyHighlights(ids) } }
+                            if ids.count == 1, state.hasPDF(ids), let url = state.fileURLs(ids).first {
+                                Button("Edit Page Labels…") { PageLabelsWindow.shared.open(url) }
+                            }
                             QuickActionsMenu(urls: state.fileURLs(ids))
                         }
                         ReadingMenu(state: state, ids: ids)
