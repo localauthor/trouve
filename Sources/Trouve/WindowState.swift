@@ -121,8 +121,8 @@ final class WindowState {
     @ObservationIgnored weak var nsWindow: NSWindow? {
         didSet { if nsWindow !== oldValue { watchFirstResponder(); watchToolbarSize() } }
     }
-    /// When you last typed in the search box, and where the cursor was (see SearchTypingGuard.swift).
-    @ObservationIgnored var typingInSearch: (time: TimeInterval, range: NSRange)?
+    /// Where you last typed (see SearchTypingGuard.swift).
+    @ObservationIgnored var typing: Typing?
     @ObservationIgnored var firstResponderObservation: NSKeyValueObservation?
     /// The search box's field in the toolbar (see SearchField), for the keys it takes.
     @ObservationIgnored weak var searchField: NSSearchField?
