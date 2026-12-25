@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import Quartz
 import TrouveCore
 
 /// Keyboard actions: moving through the folder tree, folding, and moving between panes.
@@ -33,6 +34,39 @@ extension WindowState {
         default:
             return false
         }
+    }
+
+    /// In Reading View the file list is hidden, so the next / previous file keys (⌃N / ⌃P)
+    /// scroll the preview instead. Returns false if `shortcut` isn't one of them, or the
+    /// keyboard is somewhere they mean something else.
+    func handleReadingViewKey(_ shortcut: Shortcut, from pane: Pane) -> Bool {
+        guard readingView else { return false }
+        let down: Bool
+        if preferences.shortcuts(for: .nextFile).contains(shortcut) { down = true }
+        else if preferences.shortcuts(for: .previousFile).contains(shortcut) { down = false }
+        else { return false }
+        switch pane {
+        case .sidebar where sidebarShown: return false   // there they move through the folders
+        // The text preview counts as `.search` (it's an NSText); other text fields keep their keys.
+        case .search where textFind.textView.map({ $0 === nsWindow?.firstResponder }) != true: return false
+        default: break
+        }
+        previewScrollView?.scrollByLines(down: down)
+        return true   // even with nothing to scroll: never change files out of sight
+    }
+
+    /// What scrolls in the preview: the PDF, the text, or Quick Look's own view if it has one.
+    private var previewScrollView: NSScrollView? {
+        // The find models keep their views weakly, so one that's gone from the window doesn't count.
+        if let pdf = pdfFind.pdfView, pdf.window != nil { return pdf.documentView?.enclosingScrollView }
+        if let text = textFind.textView, text.window != nil { return text.enclosingScrollView }
+        func find<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
+            if let match = view as? View { return match }
+            return view.subviews.lazy.compactMap { find(type, in: $0) }.first
+        }
+        guard let content = nsWindow?.contentView,
+              let quickLook = find(QLPreviewView.self, in: content) else { return nil }
+        return find(NSScrollView.self, in: quickLook)
     }
 
     /// Runs a keyboard action. Returns false if it doesn't apply right now

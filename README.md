@@ -118,7 +118,7 @@ The build is signed only for this Mac. If you copy `Trouvé.app` to another Mac,
 | Open a file | Double-click, or ⌘O |
 | Show in Finder | ⇧⌘R, or right-click ▸ Reveal in Finder |
 | Run your own quick actions | Right-click files or folders ▸ **Quick Actions**. It lists the Automator quick actions on your Mac that take those files, as Finder does; Trouvé comes with none. ⌘Z in Trouvé doesn't undo what an action changes. |
-| Read without the rest | **View ▸ Reading View** (⌃⌥R, or the glasses in the toolbar): only the preview shows. The same again brings back the sidebar, list and details as they were (Esc doesn't). ⌃⌥S there shows or hides just the sidebar, ⌃⌥I just the details. ⌘F there goes to the find box above the preview; ⌘L leaves Reading View and searches all folders. Each window has its own; Trouvé always opens in the normal view. |
+| Read without the rest | **View ▸ Reading View** (⌃⌥R, or the glasses in the toolbar): only the preview shows. The same again brings back the sidebar, list and details as they were (Esc doesn't). ⌃⌥S there shows or hides just the sidebar, ⌃⌥I just the details. ⌃N and ⌃P there scroll the preview instead of changing files; ⌘F there goes to the find box above the preview; ⌘L leaves Reading View and searches all folders. Each window has its own; Trouvé always opens in the normal view. |
 | Exclude folders | **Trouvé ▸ Settings… ▸ Excluded Folders** |
 | Start the index over | **Index ▸ Rebuild Index** |
 
@@ -215,7 +215,7 @@ All of these can be changed in **Trouvé ▸ Settings… (⌘,) ▸ Shortcuts**:
 | Move to sidebar / file list | ⌘1 / ⌘2 |
 | Move to next / previous pane (sidebar → list → search box) | Tab / ⇧Tab |
 | **In the file list** | |
-| Next / previous file | ⌃N / ⌃P (↓ / ↑ always work too) |
+| Next / previous file | ⌃N / ⌃P (↓ / ↑ always work too); in Reading View, ⌃N / ⌃P scroll the preview |
 | Quick Look | Space, or ⌘Y (↑ ↓ keep working while it's open) |
 | Rename | Return, then type the new name in the list and press Return (Esc cancels; the extension stays as it is). ⌘Z undoes a rename |
 | Move to Trash (never deleted outright; ⌘Z puts it back) | ⌘⌫ |

@@ -269,6 +269,7 @@ final class KeyboardRouter {
 
         let pane = state.currentPane()
         if pane == .search, state.handleSearchBoxKey(event) { return true }
+        if state.handleReadingViewKey(shortcut, from: pane) { return true }
         for action in ShortcutAction.allCases
         where action.isActive(in: pane, for: shortcut) && model.preferences.shortcuts(for: action).contains(shortcut) {
             if state.perform(action, from: pane) { return true }
