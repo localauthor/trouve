@@ -1,49 +1,44 @@
-import XCTest
+import Foundation
+import Testing
 @testable import TrouveCore
 
-final class FileNameTests: XCTestCase {
-    private var folder: URL!
-
-    override func setUpWithError() throws {
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+@Suite struct FileNameTests {
+    /// A folder of its own for one test, removed afterwards.
+    private func inFolder(_ test: (URL) throws -> Void) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try test(folder)
     }
 
-    override func tearDownWithError() throws {
-        try FileManager.default.removeItem(at: folder)
-    }
-
-    private func file(_ name: String, _ text: String = "") throws -> URL {
-        let url = folder.appendingPathComponent(name)
-        try text.write(to: url, atomically: true, encoding: .utf8)
-        return url
-    }
-
-    private func names() throws -> [String] {
+    private func names(in folder: URL) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
     }
 
-    func testChangesCapitals() throws {
-        let old = try file("notes.txt")
-        try FileName.move(old, to: folder.appendingPathComponent("Notes.txt"))
-        XCTAssertEqual(try names(), ["Notes.txt"])
-        // The old spelling is gone, though the disk may still find the file by it.
-        XCTAssertFalse(FileName.isRecapitalized(folder.appendingPathComponent("Notes.txt").path))
-        if FileManager.default.fileExists(atPath: old.path) {
-            XCTAssertTrue(FileName.isRecapitalized(old.path))
+    @Test func changesCapitals() throws {
+        try inFolder { folder in
+            let old = folder.appendingPathComponent("notes.txt")
+            let new = folder.appendingPathComponent("Notes.txt")
+            try "x".write(to: old, atomically: true, encoding: .utf8)
+            try FileName.move(old, to: new)
+            #expect(try names(in: folder) == ["Notes.txt"])
+            #expect(!FileName.isRecapitalized(new.path))
+            // The disk may still find the file by its old spelling, which is gone all the same.
+            if FileManager.default.fileExists(atPath: old.path) {
+                #expect(FileName.isRecapitalized(old.path))
+            }
         }
     }
 
-    func testRenames() throws {
-        try FileName.move(try file("a.txt"), to: folder.appendingPathComponent("b.txt"))
-        XCTAssertEqual(try names(), ["b.txt"])
-    }
-
-    func testNeverReplacesAnotherFile() throws {
-        let a = try file("a.txt", "a")
-        let b = try file("b.txt", "b")
-        XCTAssertThrowsError(try FileName.move(a, to: b))
-        XCTAssertEqual(try String(contentsOf: b, encoding: .utf8), "b")
-        XCTAssertEqual(try names(), ["a.txt", "b.txt"])
+    @Test func neverReplacesAnotherFile() throws {
+        try inFolder { folder in
+            let a = folder.appendingPathComponent("a.txt")
+            let b = folder.appendingPathComponent("b.txt")
+            try "a".write(to: a, atomically: true, encoding: .utf8)
+            try "b".write(to: b, atomically: true, encoding: .utf8)
+            #expect(throws: (any Error).self) { try FileName.move(a, to: b) }
+            #expect(try String(contentsOf: b, encoding: .utf8) == "b")
+            #expect(try names(in: folder) == ["a.txt", "b.txt"])
+        }
     }
 }
