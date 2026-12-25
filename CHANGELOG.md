@@ -30,6 +30,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 - Text and Quick Look previews show the changes when another app saves the file (an org file you edit in Emacs, say). The text stays where you scrolled to.
 - Selecting some damaged PDFs no longer crashes Trouvé.
 - Files no longer drop out of the index when their drive is disconnected just after one of them changed.
+- Next and Previous Match show the match about a third of the way down the preview, instead of against its top or bottom edge. A match that's already comfortably in view doesn't move the page.
 - While you type in a comment or in the find box above the preview, the cursor no longer moves to the search box when the list updates.
 
 ## 0.3
