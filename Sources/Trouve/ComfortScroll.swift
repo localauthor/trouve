@@ -32,4 +32,16 @@ extension NSScrollView {
         clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
         reflectScrolledClipView(clip)
     }
+
+    /// Scrolls a few lines down or up (⌃N / ⌃P in Reading View).
+    func scrollByLines(down: Bool) {
+        guard let documentView else { return }
+        let clip = contentView
+        guard clip.frame.height > 0 else { return }
+        var bounds = clip.bounds
+        let step = 60 * bounds.height / clip.frame.height   // 60 points on screen, at any zoom
+        bounds.origin.y += down == documentView.isFlipped ? step : -step
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        reflectScrolledClipView(clip)
+    }
 }
