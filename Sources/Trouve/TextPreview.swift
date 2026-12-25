@@ -4,7 +4,8 @@ import TrouveCore
 
 /// The Text side of the preview's Preview | Text switch, with the search words highlighted
 /// (see TextFindModel). Word, RTF and ODT files keep their formatting; everything else is
-/// the file's text as Trouvé indexed it, plain.
+/// the file's text as Trouvé indexed it, plain. When the file changes, the new text takes the
+/// old one's place, and the view stays where it is.
 struct TextPreview: View {
     let item: FileItem
     let db: IndexDatabase
@@ -18,22 +19,22 @@ struct TextPreview: View {
                     ContentUnavailableView("No Text", systemImage: "doc.plaintext",
                                            description: Text("Trouvé has no text for this file."))
                 } else {
-                    IndexedTextView(text: text.string, find: find)
+                    IndexedTextView(text: text.string, path: text.path, find: find)
                 }
             } else {
                 ProgressView().controlSize(.small)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: item.path) {
-            text = nil
+        .task(id: item.version) {
             let path = item.path, url = item.url, db = db
+            if text?.path != path { text = nil }
             let loaded = await Task.detached(priority: .userInitiated) {
-                if let formatted = TextExtractor.formattedText(for: url) { return LoadedText(string: formatted) }
+                if let formatted = TextExtractor.formattedText(for: url) { return LoadedText(path: path, string: formatted) }
                 // A result from another database isn't in this index: read the file itself.
                 let indexed = (try? db.content(ofPath: path)) ?? ""
                 let plain = indexed.isEmpty ? TextExtractor.text(for: url).text : indexed
-                return LoadedText(string: Self.styled(plain))
+                return LoadedText(path: path, string: Self.styled(plain))
             }.value
             if !Task.isCancelled { text = loaded }
         }
@@ -56,12 +57,15 @@ extension TextPreview {
 
 /// Carries text made on a background thread to the main thread, where it's only used from then on.
 private struct LoadedText: @unchecked Sendable {
+    /// The file it's from.
+    let path: String
     let string: NSAttributedString
 }
 
 /// A read-only NSTextView: select and copy with the mouse, scroll through long texts.
 private struct IndexedTextView: NSViewRepresentable {
     let text: NSAttributedString
+    let path: String
     let find: TextFindModel
 
     func makeCoordinator() -> Coordinator { Coordinator(find: find) }
@@ -69,6 +73,7 @@ private struct IndexedTextView: NSViewRepresentable {
     final class Coordinator {
         let find: TextFindModel
         var shown: NSAttributedString?
+        var path: String?
         init(find: TextFindModel) { self.find = find }
     }
 
@@ -99,12 +104,26 @@ private struct IndexedTextView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        if context.coordinator.shown !== text {
-            context.coordinator.shown = text
+        let shown = context.coordinator
+        if shown.shown !== text {
+            let sameFile = shown.path == path
+            let same = sameFile && shown.shown?.isEqual(to: text) == true
+            shown.shown = text
+            shown.path = path
+            if same { return }   // only the file's date changed, say
+            let place = textView.visibleRect
             textView.textStorage?.setAttributedString(text)
-            textView.scrollToBeginningOfDocument(nil)
+            if sameFile {
+                // Down to there the text has to be laid out, or it's too short to scroll that far.
+                if let layout = textView.layoutManager, let container = textView.textContainer {
+                    layout.ensureLayout(forBoundingRect: NSRect(x: 0, y: 0, width: place.width, height: place.maxY), in: container)
+                }
+                textView.scroll(place.origin)
+            } else {
+                textView.scrollToBeginningOfDocument(nil)
+            }
             find.textView = textView
-            find.textChanged()
+            find.textChanged(sameFile: sameFile)
         } else if find.textView !== textView {
             find.textView = textView
         }
@@ -140,6 +159,12 @@ final class TextFindModel: ObservableObject, PreviewFind {
     /// Each match: its word's range, or for a NEAR spot the ranges of its words.
     private var matches: [NearSpots.Spot] = []
     private var findTask: Task<Void, Never>?
+    private enum AfterFinding {
+        case goToFirst
+        /// The match you were at, for › to go on from.
+        case stay(at: Int?)
+    }
+    private var afterFinding = AfterFinding.goToFirst
     /// Enough for any real reading; stops a one-letter search from highlighting a whole book.
     nonisolated private static let maxMatches = 10_000
 
@@ -152,8 +177,8 @@ final class TextFindModel: ObservableObject, PreviewFind {
     func next() { step(by: 1) }
     func previous() { step(by: -1) }
 
-    /// A new text was shown.
-    func textChanged() { scheduleFind(immediately: true) }
+    /// A new text was shown. For the same file, changed, the view stays where it is.
+    func textChanged(sameFile: Bool) { scheduleFind(immediately: true, stayingPut: sameFile) }
 
     private func step(by offset: Int) {
         guard !matches.isEmpty else { return }
@@ -173,8 +198,14 @@ final class TextFindModel: ObservableObject, PreviewFind {
     }
 
     /// Finds again, a moment later unless `immediately`, so typing doesn't restart it on every key.
-    private func scheduleFind(immediately: Bool = false) {
+    /// Then goes to the first match, unless `stayingPut`.
+    private func scheduleFind(immediately: Bool = false, stayingPut: Bool = false) {
         findTask?.cancel()
+        if !stayingPut {
+            afterFinding = .goToFirst
+        } else if !isFinding {   // a find that's cut short ends as it would have
+            afterFinding = .stay(at: currentIndex)
+        }
         clearHighlights()
         let terms = self.terms
         let near = findText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nearGroups : []
@@ -197,6 +228,10 @@ final class TextFindModel: ObservableObject, PreviewFind {
             guard !Task.isCancelled, textView === view else { return }
             isFinding = false
             highlight(found)
+            switch afterFinding {
+            case .goToFirst: show(0)
+            case .stay(let match): currentIndex = match.flatMap { found.indices.contains($0) ? $0 : nil }
+            }
         }
     }
 
@@ -208,7 +243,6 @@ final class TextFindModel: ObservableObject, PreviewFind {
         for range in found.joined() {
             layout.addTemporaryAttribute(.backgroundColor, value: colour, forCharacterRange: range)
         }
-        if !found.isEmpty { show(0) }
     }
 
     private func clearHighlights() {

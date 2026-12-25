@@ -77,7 +77,7 @@ struct PreviewPane: View {
                     .padding(.vertical, 4)
                     .background(.bar)
                 Divider()
-                QuickLookView(url: item.url)
+                QuickLookView(url: item.url, modified: item.modified)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -96,6 +96,12 @@ struct PreviewPane: View {
         .fixedSize()
         .help("Show the file with Quick Look, or as plain text you can search")
     }
+}
+
+extension FileItem {
+    /// Changes when it's another file, or when the file changed and the index has read it again
+    /// (or read it at last, once it was downloaded).
+    var version: [String] { [path, String(modified.timeIntervalSince1970)] }
 }
 
 /// Name, kind, size, pages, date, tags and location of a file.
@@ -137,8 +143,7 @@ private struct FileInfo: View {
                     .help("Show this file in a Finder window (⇧⌘R)")
             }
         }
-        // The date in the index changes once a downloaded file has been read.
-        .task(id: [item.path, String(item.modified.timeIntervalSince1970)]) {
+        .task(id: item.version) {
             // Only PDFs have a page count; reading it opens the file, so do it off the main thread.
             // An online-only one isn't opened (that would download it): the index may know.
             pageCount = nil
@@ -250,6 +255,14 @@ private struct CommentField: View {
 /// Wraps macOS's Quick Look preview view so SwiftUI can show it.
 struct QuickLookView: NSViewRepresentable {
     let url: URL
+    /// When this changes, the file is shown again: Quick Look doesn't notice by itself.
+    let modified: Date
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var modified: Date?
+    }
 
     func makeNSView(context: Context) -> QLPreviewView {
         // The initializer is failable; fall back to the default style rather than crash.
@@ -262,10 +275,15 @@ struct QuickLookView: NSViewRepresentable {
     func updateNSView(_ view: QLPreviewView, context: Context) {
         if view.previewItem?.previewItemURL != url {
             view.previewItem = url as NSURL
+        } else if context.coordinator.modified != modified {
+            let place = view.displayState   // how far it's scrolled, say
+            view.refreshPreviewItem()
+            view.displayState = place
         }
+        context.coordinator.modified = modified
     }
 
-    static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) {
+    static func dismantleNSView(_ view: QLPreviewView, coordinator: Coordinator) {
         view.close()
     }
 }
