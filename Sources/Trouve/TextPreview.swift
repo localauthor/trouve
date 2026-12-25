@@ -193,7 +193,15 @@ final class TextFindModel: ObservableObject, PreviewFind {
         guard let first = spot.first, let last = spot.last else { return }
         let range = NSRange(location: first.location, length: NSMaxRange(last) - first.location)
         view.setSelectedRange(range)
-        view.scrollRangeToVisible(range)
+        let previous = view.enclosingScrollView?.contentView.bounds.origin
+        view.scrollRangeToVisible(range)   // lays out the text down to the match
+        if let previous, let scrollView = view.enclosingScrollView,
+           let layout = view.layoutManager, let container = view.textContainer {
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let origin = view.textContainerOrigin
+            let rect = layout.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: origin.x, dy: origin.y)
+            scrollView.showComfortably(rect, from: previous)
+        }
         view.showFindIndicator(for: range)
     }
 

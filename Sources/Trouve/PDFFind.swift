@@ -81,7 +81,17 @@ final class PDFFindModel: NSObject, ObservableObject, PreviewFind {
         currentIndex = index
         let match = matches[index]
         view.setCurrentSelection(match, animate: false)
+        reveal(match, in: view)
+    }
+
+    /// PDFKit's own `go(to:)` puts the match against the top edge, so place it after that.
+    private func reveal(_ match: PDFSelection, in view: PDFView) {
+        let previous = view.documentView?.enclosingScrollView?.contentView.bounds.origin
         view.go(to: match)
+        guard let previous, let page = match.pages.first,
+              let documentView = view.documentView, let scrollView = documentView.enclosingScrollView else { return }
+        let rect = documentView.convert(view.convert(match.bounds(for: page), from: page), from: view)
+        scrollView.showComfortably(rect, from: previous)
     }
 
     /// Goes to the first match by itself, not because you asked.
