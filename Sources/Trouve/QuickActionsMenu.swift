@@ -45,7 +45,8 @@ enum QuickActions {
     static func run(_ action: QuickAction, on urls: [URL]) {
         do {
             let task = try NSUserAutomatorTask(url: action.workflow)
-            task.execute(withInput: urls as NSArray) { @Sendable _, error in
+            // Paths, not URLs: a script would get "file:///…%20…" addresses instead of files.
+            task.execute(withInput: urls.map(\.path) as NSArray) { @Sendable _, error in
                 guard let message = error?.localizedDescription else { return }
                 Task { @MainActor in report(action.name, message) }
             }
