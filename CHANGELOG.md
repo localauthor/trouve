@@ -3,6 +3,10 @@
 What's new in each release. `release.sh` copies the section for the version you give it into
 the release's notes, so add that section (`## 0.4`, say) before releasing.
 
+## 0.5
+
+- **Help ▸ Trouvé Help** (⌘?) opens a window that lists the search syntax and the keyboard shortcuts, including the ones you've changed. It works offline.
+
 ## 0.4
 
 - ⌃N and ⌃P scroll the preview once you've clicked into it. In Reading View they always do, instead of moving to another file in the hidden list.
