@@ -7,19 +7,20 @@ struct SearchSyntaxSheet: View {
     @Environment(WindowState.self) private var state
     @Environment(\.dismiss) private var dismiss
 
-    private struct Example: Identifiable {
+    struct Example: Identifiable {
         let query: String
         let meaning: String
         var id: String { query }
     }
 
-    private struct Group: Identifiable {
+    struct Group: Identifiable {
         let title: String
         let examples: [Example]
         var id: String { title }
     }
 
-    private static let groups: [Group] = [
+    /// Also listed in the help window (HelpWindow.swift).
+    static let groups: [Group] = [
         Group(title: "Words", examples: [
             Example(query: "kafka prague", meaning: "both words"),
             Example(query: "kafka OR kleist", meaning: "either word"),
@@ -50,6 +51,8 @@ struct SearchSyntaxSheet: View {
         ]),
     ]
 
+    static let note = "Operators (AND, OR, NOT, NEAR) must be in capitals. Accents don't matter."
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Self.groups) { group in
@@ -63,7 +66,7 @@ struct SearchSyntaxSheet: View {
                 }
             }
             Divider()
-            Text("Operators (AND, OR, NOT, NEAR) must be in capitals. Accents don't matter.")
+            Text(Self.note)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

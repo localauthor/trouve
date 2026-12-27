@@ -28,6 +28,13 @@ struct TrouveApp: App {
         }
         .commands { AppCommands(model: model) }
 
+        // Help ▸ Trouvé Help (see HelpWindow.swift).
+        Window("Trouvé Help", id: HelpView.sceneID) {
+            HelpView()
+                .environment(model.preferences)
+        }
+        .defaultSize(width: 560, height: 640)
+
         Settings {
             SettingsView()
                 .environment(model.preferences)
@@ -207,7 +214,9 @@ struct AppCommands: Commands {
             Divider()
             Button("Quick Search") { QuickSearchController.shared.toggle() }   // also the hotkey
         }
-        CommandGroup(before: .help) {
+        CommandGroup(replacing: .help) {
+            Button("Trouvé Help") { openWindow(id: HelpView.sceneID) }
+                .keyboardShortcut("?")
             SearchSyntaxCommand()
         }
         CommandMenu("Index") {
