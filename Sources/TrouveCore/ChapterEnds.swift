@@ -20,7 +20,7 @@ enum ChapterEnds {
         let running = Set(heads.map(letters).filter { !$0.isEmpty })
         return rows[..<heading].enumerated().contains { index, row in
             let text = letters(row.text)
-            if text.isEmpty { return false }   // a page number
+            if text.isEmpty || (index == 0 && isNumbering(row.text)) { return false }   // a page number, 12 or xii
             let isRunningHead = index == 0 && row.top < 0.15 && (running.contains(text) || hasPageNumber(row.text))
             return !isRunningHead
         }
