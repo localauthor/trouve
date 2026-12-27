@@ -172,8 +172,8 @@ struct PDFExtractTests {
         #expect(try structure(url).chapters { _, _ in true }.map(\.pages) == [0..<3, 2..<4, 3..<4])
     }
 
-    private func isShared(_ title: String, _ rows: [(String, Double)], heads: [String] = []) -> Bool {
-        ChapterEnds.isShared(nextTitle: title, rows: rows.map { ChapterEnds.Row(text: $0.0, top: $0.1) }, heads: heads)
+    private func isShared(_ title: String, _ rows: [(String, Double)], earlier: [String] = [], later: [String] = []) -> Bool {
+        ChapterEnds.isShared(nextTitle: title, rows: rows.map { ChapterEnds.Row(text: $0.0, top: $0.1) }, earlier: earlier, later: later)
     }
 
     @Test func aPageWithTextAboveTheHeadingIsShared() {
@@ -183,6 +183,8 @@ struct PDFExtractTests {
         #expect(isShared("Where I Lived, and What I Lived For", [("one last line.", 0.1), ("Where I Lived,", 0.3), ("and What I Lived For", 0.34)]))
         // The running head has the title too.
         #expect(isShared("Sounds", [("Sounds", 0.05), ("the end of the first.", 0.1), ("Sounds", 0.5), ("But while", 0.6)]))
+        // Only the running head says the title.
+        #expect(isShared("Sounds", [("10 Sounds", 0.09), ("the middle of it.", 0.12)], earlier: ["Sounds 9"]))
         // Not found: can't tell.
         #expect(isShared("Sounds", [("Something else", 0.3)]))
         #expect(isShared("Sounds", []))
@@ -192,8 +194,23 @@ struct PDFExtractTests {
         #expect(!isShared("Sounds", [("Sounds", 0.2), ("But while", 0.3)]))
         #expect(!isShared("Chapter 2: Sounds", [("41", 0.04), ("Chapter 2", 0.2), ("SOUNDS", 0.25), ("But while", 0.3)]))
         #expect(!isShared("Sounds", [("WALDEN 41", 0.05), ("II", 0.2), ("Sounds", 0.25)]))
-        #expect(!isShared("Sounds", [("Walden", 0.05), ("Sounds", 0.25)], heads: ["Walden 39", "40 Walden"]))
+        #expect(!isShared("Sounds", [("Walden", 0.05), ("Sounds", 0.25)], earlier: ["Walden 39", "40 Walden"]))
         #expect(!isShared("Sounds", [("Sounds", 0.2), ("But while", 0.3), ("Sounds 41", 0.96)]))
+    }
+
+    /// A printed heading can say more than the outline's entry, over several lines.
+    @Test func aHeadingThatSaysMoreThanItsEntry() {
+        let title = "Notes on the Ponds in Winter"
+        #expect(!isShared(title, [("Notes on the Ponds", 0.1), ("in Winter (1854)1", 0.14), ("But while", 0.3)]))
+        #expect(isShared(title, [("the end of the first.", 0.1), ("Notes on the Ponds", 0.5), ("in Winter1", 0.54)]))
+        #expect(!isShared("One Two Three Four Five", [("One", 0.2), ("Two", 0.24), ("Three", 0.28), ("Four", 0.32), ("Five", 0.36)]))
+        // A numbered heading at the very top; the next page's running head says it too.
+        #expect(!isShared("Sounds", [("2 Sounds", 0.09), ("But while", 0.2)], later: ["Sounds 41"]))
+        // A footnote's number stuck to the heading.
+        #expect(!isShared("2. Sounds", [("CHAPTER 2", 0.2), ("sounds1", 0.25), ("But while", 0.3)]))
+        #expect(!isShared("Sounds", [("“Sounds”12", 0.2), ("But while", 0.3)]))
+        // One line that only starts with the title may be a running head: can't tell.
+        #expect(isShared(title, [("Notes on the Ponds in Winter 41", 0.1), ("the end of the first.", 0.15)]))
     }
 
     @Test func addsChangesAndRemovesAnOutline() throws {
