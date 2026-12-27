@@ -3,7 +3,7 @@ import Foundation
 /// Trouvé's releases on GitHub, for Check for Updates (see UpdateCheck.swift in the app).
 public enum Releases {
     /// The list of releases, newest first. Not GitHub's "releases/latest", which leaves out
-    /// prereleases, and Trouvé's early releases are all marked as such.
+    /// prereleases: Trouvé's first versions were all marked as such.
     public static let list = URL(string: "https://api.github.com/repos/localauthor/trouve/releases?per_page=100")!
 
     public struct Version: Comparable, CustomStringConvertible, Sendable {
