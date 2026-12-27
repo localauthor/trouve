@@ -564,7 +564,9 @@ struct FileMenu: View {
                 Divider()
                 Button("Copy Highlights and Notes") { state.copyHighlights(ids) }
                 if ids.count == 1, let url = state.fileURLs(ids).first {
-                    Button("Edit Page Labels…") { PageLabelsWindow.shared.open(url) }
+                    Button("Save Pages as New PDF…") { PDFToolPanel.shared.savePages(of: url) }
+                    Button("Edit Outline…") { PDFToolPanel.shared.editOutline(of: url) }
+                    Button("Edit Page Labels…") { PDFToolPanel.shared.editPageLabels(of: url) }
                 }
             }
             QuickActionsMenu(urls: state.fileURLs(ids))

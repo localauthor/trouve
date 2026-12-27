@@ -17,7 +17,7 @@ public struct PDFMarkID: Equatable, Sendable {
     }
 }
 
-/// A change to a PDF: its highlights and notes, or its page labels.
+/// A change to a PDF: its highlights and notes, its page labels, or its outline.
 public enum PDFEdit: Sendable {
     /// `lines` are the highlighted lines' rectangles, in page space. `name` is its unique
     /// name (/NM), to find it again.
@@ -29,17 +29,19 @@ public enum PDFEdit: Sendable {
     case remove(page: Int, mark: PDFMarkID)
     /// The whole list of page label ranges, in page order; empty removes the labels.
     case setPageLabels([PageLabelRange])
+    /// The whole outline, in reading order; empty removes it.
+    case setOutline([OutlineEntry])
 
     /// The page whose annotations change; nil when no page's do.
     var page: Int? {
         switch self {
         case .addHighlight(let page, _, _, _, _), .addNote(let page, _, _, _, _), .setText(let page, _, _), .remove(let page, _): page
-        case .setPageLabels: nil
+        case .setPageLabels, .setOutline: nil
         }
     }
 }
 
-/// Saves highlights, notes and page labels into a PDF the way PDF Expert and Acrobat do: by appending the
+/// Saves highlights, notes, page labels and outlines into a PDF the way PDF Expert and Acrobat do: by appending the
 /// new and changed objects to the end of the file (an "incremental update"). Nothing already
 /// in the file is rewritten, so the file grows by a few hundred bytes, not by re-encoding it.
 ///
@@ -110,7 +112,7 @@ public enum PDFUpdate {
     /// Adding to a signed PDF would make readers report it as changed since it was signed.
     static let signedRefusal = "it’s digitally signed"
 
-    static func reason(_ error: Error) -> String {
+    public static func reason(_ error: Error) -> String {
         switch error as? PDFStructure.Refusal {
         case .encrypted?: "it’s encrypted"
         case .damaged?: "its structure is damaged or unusual"
@@ -175,6 +177,7 @@ public enum PDFUpdate {
     static func appended(_ edit: PDFEdit, to structure: PDFStructure) throws(Problem) -> [UInt8] {
         do {
             if case .setPageLabels(let ranges) = edit { return try labelled(ranges, structure) }
+            if case .setOutline(let entries) = edit { return try outlined(entries, structure) }
             let index = edit.page ?? -1
             let page = structure.pages[safe: index] ?? (-1, -1)
             guard page.number > 0 else { throw Problem.checkFailed("no page \(index + 1)") }
@@ -209,7 +212,7 @@ public enum PDFUpdate {
             case .remove(_, let mark):
                 let (number, generation, dictionary) = try find(mark, onPage: index, in: structure)
                 annotations.removeAll { $0 == .reference(number, generation) || $0 == dictionary["Popup"] }
-            case .setPageLabels:
+            case .setPageLabels, .setOutline:
                 break   // done above
             }
             if case .setText = edit {} else {
@@ -232,12 +235,33 @@ public enum PDFUpdate {
               ranges.allSatisfy({ $0.start < structure.pages.count && $0.firstNumber >= 1 }) else {
             throw Problem.checkFailed("the page ranges don’t fit this PDF")
         }
-        guard let (number, generation) = structure.trailer["Root"]?.reference,
-              var catalog = try structure.object(number, generation).dictionary else {
-            throw PDFStructure.Refusal.damaged("no catalog")
-        }
+        var (number, generation, catalog) = try catalog(of: structure)
         catalog["PageLabels"] = ranges.isEmpty ? nil : PageLabelRange.tree(ranges)
         return section([(number, generation, .dictionary(catalog))], after: structure, nextFree: structure.firstFree)
+    }
+
+    /// The new outline, all in new objects, and the catalog that leads to it. The old outline
+    /// stays in the file, unused, as everything already there does.
+    static func outlined(_ entries: [OutlineEntry], _ structure: PDFStructure) throws -> [UInt8] {
+        guard OutlineEntry.areNested(entries), entries.allSatisfy({ $0.page.map(structure.pages.indices.contains) ?? true }) else {
+            throw Problem.checkFailed("the outline doesn’t fit this PDF")
+        }
+        var (number, generation, catalog) = try catalog(of: structure)
+        let first = structure.firstFree
+        let objects = entries.isEmpty ? [] : try OutlineEntry.objects(
+            entries, first: first,
+            page: { .reference(structure.pages[$0].number, structure.pages[$0].generation) },
+            top: structure.topPlace(ofPage:))
+        catalog["Outlines"] = entries.isEmpty ? nil : .reference(first, 0)
+        return section(objects + [(number, generation, .dictionary(catalog))], after: structure, nextFree: first + objects.count)
+    }
+
+    private static func catalog(of structure: PDFStructure) throws -> (Int, Int, PDFDictionary) {
+        guard let (number, generation) = structure.trailer["Root"]?.reference,
+              let catalog = try structure.object(number, generation).dictionary else {
+            throw PDFStructure.Refusal.damaged("no catalog")
+        }
+        return (number, generation, catalog)
     }
 
     private static func find(_ mark: PDFMarkID, onPage page: Int, in structure: PDFStructure) throws -> (Int, Int, PDFDictionary) {
@@ -400,6 +424,14 @@ public enum PDFUpdate {
                     throw .checkFailed("PDFKit reads range \(index + 1) differently")
                 }
             }
+        case .setOutline(let entries):
+            guard (try? after.outline()) == entries else { throw .checkFailed("the outline doesn’t read back") }
+            // PDFKit has every new and renamed entry; how it spells an old one is its own business.
+            let shown = titles(in: new)
+            guard shown.count == entries.count || titles(in: old).count != (try? before.outline().count),
+                  Set(entries.filter(\.isRenamed).map(\.title)).isSubset(of: shown) else {
+                throw .checkFailed("PDFKit reads the outline differently")
+            }
         }
         // 4. qpdf, if it's installed, finds nothing the original didn't have.
         if let qpdf = ["/opt/homebrew/bin/qpdf", "/usr/local/bin/qpdf"].first(where: FileManager.default.isExecutableFile) {
@@ -423,7 +455,10 @@ public enum PDFUpdate {
     static func checkUnchanged(before: PDFStructure, after: PDFStructure, edit: PDFEdit) throws(Problem) {
         var rewritten: Set<Int> = []
         if let index = edit.page, let page = before.pages[safe: index] { rewritten.insert(page.number) }
-        if case .setPageLabels = edit, let catalog = before.trailer["Root"]?.reference { rewritten.insert(catalog.0) }
+        switch edit {
+        case .setPageLabels, .setOutline: if let catalog = before.trailer["Root"]?.reference { rewritten.insert(catalog.0) }
+        default: break
+        }
         if case .setText = edit, let index = edit.page, let marks = try? before.annotations(onPage: index) {
             rewritten.formUnion(marks.map(\.number))
         }
@@ -437,6 +472,14 @@ public enum PDFUpdate {
                 throw .checkFailed("page \(index + 1) isn’t a page any more")
             }
         }
+    }
+
+    /// The titles of a PDF's outline in reading order, as PDFKit has them.
+    static func titles(in document: PDFDocument) -> [String] {
+        func walk(_ outline: PDFOutline) -> [String] {
+            (0..<outline.numberOfChildren).compactMap(outline.child(at:)).flatMap { [$0.label ?? ""] + walk($0) }
+        }
+        return document.outlineRoot.map(walk) ?? []
     }
 
     private static func matches(_ annotation: PDFAnnotation, _ mark: PDFMarkID) -> Bool {

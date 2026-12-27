@@ -3,26 +3,10 @@ import PDFKit
 import SwiftUI
 import TrouveCore
 
-/// The Edit Page Labels window (right-click a PDF). It floats over Trouvé without blocking it,
-/// so you can scroll the preview while you fill it in. One at a time.
-@MainActor
-final class PageLabelsWindow {
-    static let shared = PageLabelsWindow()
-    private var panel: NSPanel?
-
-    func open(_ url: URL) {
-        panel?.close()
-        let view = PageLabelsEditor(model: PageLabelsModel(url: url)) { [weak self] in self?.panel?.close() }
-        let controller = NSHostingController(rootView: view)
-        controller.sizingOptions = .preferredContentSize   // grows as ranges are added
-        let panel = NSPanel(contentViewController: controller)
-        panel.styleMask = [.titled, .closable, .utilityWindow]
-        panel.title = "Edit Page Labels"
-        panel.level = .floating
-        panel.isReleasedWhenClosed = false
-        self.panel = panel
-        panel.center()
-        panel.makeKeyAndOrderFront(nil)
+extension PDFToolPanel {
+    /// The Edit Page Labels window (right-click a PDF).
+    func editPageLabels(of url: URL) {
+        show("Edit Page Labels") { close in PageLabelsEditor(model: PageLabelsModel(url: url), close: close) }
     }
 }
 
@@ -133,7 +117,7 @@ final class PageLabelsModel {
     /// Adds a range that starts on the page the preview shows.
     func addRangeAtCurrentPage() {
         problem = nil
-        guard let page = previewPage() else {
+        guard let page = TrouvePDFView.showing(url)?.currentPageNumber else {
             problem = "Show this PDF in the preview first."
             return
         }
@@ -146,20 +130,6 @@ final class PageLabelsModel {
         rows.insert(row, at: index)
     }
 
-    /// The page (from 1) that a preview of this PDF is on.
-    private func previewPage() -> Int? {
-        let path = url.resolvingSymlinksInPath().path
-        func find(_ view: NSView) -> Int? {
-            if let pdf = view as? TrouvePDFView, let document = pdf.document,
-               document.documentURL?.resolvingSymlinksInPath().path == path, let page = pdf.currentPage {
-                return document.index(for: page) + 1
-            }
-            for sub in view.subviews { if let found = find(sub) { return found } }
-            return nil
-        }
-        return NSApp.orderedWindows.lazy.compactMap { $0.contentView.flatMap(find) }.first
-    }
-
     /// Saves into the file; true when done. Quitting waits for it.
     func save() async -> Bool {
         guard canSave, let ranges else { return false }
@@ -168,25 +138,9 @@ final class PageLabelsModel {
         // Plain 1, 2, 3 throughout is what a PDF without labels shows: none are written.
         let edit = PDFEdit.setPageLabels(ranges == [PageLabelRange(start: 0)] ? [] : ranges)
         let url = url
-        var failure: PDFUpdate.Problem?
-        await PendingSaves.shared.run {
-            failure = await Task.detached(priority: .userInitiated) { () -> PDFUpdate.Problem? in
-                do {
-                    try PDFUpdate.apply(edit, to: url, backups: PDFBackups())
-                    return nil
-                } catch {
-                    return error as? PDFUpdate.Problem ?? .io("\(error)")
-                }
-            }.value
-        }.value
+        problem = await PDFToolPanel.save { () throws(PDFUpdate.Problem) in try PDFUpdate.apply(edit, to: url, backups: PDFBackups()) }
         state = .ready
-        guard let failure else { return true }
-        if case .cantEdit(let why) = failure {
-            problem = "Trouvé can’t safely change this PDF (\(why))."
-        } else {
-            problem = failure.message
-        }
-        return false
+        return problem == nil
     }
 }
 
