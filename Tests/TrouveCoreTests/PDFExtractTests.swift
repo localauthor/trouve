@@ -162,21 +162,38 @@ struct PDFExtractTests {
     }
 
     @Test func chaptersEndWhereTheNextStarts() throws {
-        #expect(try structure(book()).chapters() == [
+        let url = try book()
+        let chapters = try structure(url).chapters(in: try #require(PDFDocument(url: url)))
+        #expect(chapters == [
             PDFChapter(title: "Emma’s “Preface”", level: 0, pages: 0..<2), PDFChapter(title: "One", level: 0, pages: 2..<4),
             PDFChapter(title: "Two", level: 1, pages: 3..<4),
         ])
+        // The page is in both chapters when it's shared, but never past the last page.
+        #expect(try structure(url).chapters { _, _ in true }.map(\.pages) == [0..<3, 2..<4, 3..<4])
     }
 
-    /// A chapter that starts halfway down a page: the page is in the one before it, too.
-    @Test func chaptersThatShareAPage() throws {
-        let url = try book(outline: false)
-        try PDFUpdate.apply(.setOutline([OutlineEntry(title: "A", page: 0), OutlineEntry(title: "B", page: 1)]), to: url)
-        #expect(try structure(url).chapters().map(\.pages) == [0..<1, 1..<4])
-        var entries = try structure(url).outline()
-        entries[1].original?.dictionary["Dest"] = .array([.reference(4, 0), .name("XYZ"), .int(0), .int(300), .null])
-        try PDFUpdate.apply(.setOutline(entries), to: url)
-        #expect(try structure(url).chapters().map(\.pages) == [0..<2, 1..<4])
+    private func isShared(_ title: String, _ rows: [(String, Double)], heads: [String] = []) -> Bool {
+        ChapterEnds.isShared(nextTitle: title, rows: rows.map { ChapterEnds.Row(text: $0.0, top: $0.1) }, heads: heads)
+    }
+
+    @Test func aPageWithTextAboveTheHeadingIsShared() {
+        #expect(isShared("Chapter 2. Sounds", [("the end of the first.", 0.1), ("CHAPTER 2", 0.5), ("Sounds", 0.55), ("But while", 0.6)]))
+        #expect(isShared("Sounds", [("40 WALDEN", 0.05), ("the end of the first.", 0.1), ("2. Sounds", 0.5)]))
+        // A heading on two lines, and one line of text at the very top.
+        #expect(isShared("Where I Lived, and What I Lived For", [("one last line.", 0.1), ("Where I Lived,", 0.3), ("and What I Lived For", 0.34)]))
+        // The running head has the title too.
+        #expect(isShared("Sounds", [("Sounds", 0.05), ("the end of the first.", 0.1), ("Sounds", 0.5), ("But while", 0.6)]))
+        // Not found: can't tell.
+        #expect(isShared("Sounds", [("Something else", 0.3)]))
+        #expect(isShared("Sounds", []))
+    }
+
+    @Test func aPageThatOpensWithTheHeadingIsNot() {
+        #expect(!isShared("Sounds", [("Sounds", 0.2), ("But while", 0.3)]))
+        #expect(!isShared("Chapter 2: Sounds", [("41", 0.04), ("Chapter 2", 0.2), ("SOUNDS", 0.25), ("But while", 0.3)]))
+        #expect(!isShared("Sounds", [("WALDEN 41", 0.05), ("II", 0.2), ("Sounds", 0.25)]))
+        #expect(!isShared("Sounds", [("Walden", 0.05), ("Sounds", 0.25)], heads: ["Walden 39", "40 Walden"]))
+        #expect(!isShared("Sounds", [("Sounds", 0.2), ("But while", 0.3), ("Sounds 41", 0.96)]))
     }
 
     @Test func addsChangesAndRemovesAnOutline() throws {

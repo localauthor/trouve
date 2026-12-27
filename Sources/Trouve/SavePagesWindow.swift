@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import SwiftUI
 import TrouveCore
 
@@ -68,7 +69,8 @@ final class SavePagesModel {
                 let structure = try PDFStructure(bytes: [UInt8](data))
                 // Without its outline or labels, there's still the range of pages.
                 let ranges = (try? structure.pageLabelRanges()) ?? []
-                return Contents(chapters: (try? structure.chapters()) ?? [],
+                let chapters = PDFDocument(data: data).flatMap { try? structure.chapters(in: $0) } ?? []
+                return Contents(chapters: chapters,
                                 labels: PageLabelRange.labels(ranges, pageCount: structure.pageCount), hasLabels: !ranges.isEmpty)
             } catch {
                 return Contents(refusal: PDFUpdate.reason(error))

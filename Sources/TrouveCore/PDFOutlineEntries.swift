@@ -105,31 +105,25 @@ extension PDFStructure {
     }
 
     /// The outline's entries that go to a page, with the pages each one covers: up to the next
-    /// entry that's no deeper. If that one starts low on its page, the page is in both.
-    public func chapters() throws -> [PDFChapter] {
+    /// entry that's no deeper. `isShared` says whether that one's page (given its title and page)
+    /// has the end of the chapter before it, too; the page is then in both.
+    func chapters(isShared: (String, Int) throws -> Bool) throws -> [PDFChapter] {
         let entries = try outline()
+        var answers: [Int: Bool] = [:]   // several entries can end at the same one
         return try entries.enumerated().compactMap { index, entry in
             guard let page = entry.page else { return nil }
-            let next = entries[(index + 1)...].first { $0.level <= entry.level && ($0.page ?? -1) >= page }
             var end = pageCount
-            if let next, let start = next.page {
-                end = try startsLow(next) ? start + 1 : start
+            if let next = entries.indices[(index + 1)...].first(where: { entries[$0].level <= entry.level && (entries[$0].page ?? -1) >= page }),
+               let start = entries[next].page {
+                end = start
+                if start > page {
+                    let shared = try answers[next] ?? isShared(entries[next].title, start)
+                    answers[next] = shared
+                    if shared { end += 1 }
+                }
             }
             return PDFChapter(title: entry.title, level: entry.level, pages: page..<max(end, page + 1))
         }
-    }
-
-    /// Whether an entry's place is well below the top of its page, with something else above it.
-    private func startsLow(_ entry: OutlineEntry) throws -> Bool {
-        guard let page = entry.page, let place = entry.original?.place else { return false }
-        let top: Double? = switch place.first?.name {
-        case "XYZ": place[safe: 2]?.double
-        case "FitH", "FitBH": place[safe: 1]?.double
-        default: nil
-        }
-        // On a page that's shown turned, this isn't the distance from the top.
-        guard let top, try inherited("Rotate", onPage: page)?.int ?? 0 == 0, let box = try visibleBox(ofPage: page) else { return false }
-        return top < box.minY + box.height * 2 / 3
     }
 
     /// A page's own value for `key`, or the one it gets from the page tree above it.
