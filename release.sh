@@ -126,6 +126,6 @@ printf '%s\n\n%s\n' "$CHANGES" "An early release: use it at your own risk, and k
 
 echo
 echo "Done: $ZIP"
-echo "Try it first: unzip it somewhere else and open the app. Then publish it as an early release with:"
+echo "Try it first: unzip it somewhere else and open the app. Then publish it with:"
 echo
-echo "gh release create v$VERSION \"$ZIP\" --target $COMMIT --prerelease --title \"Trouvé $VERSION (early release)\" --notes-file \"$NOTES\""
+echo "gh release create v$VERSION \"$ZIP\" --target $COMMIT --latest --title \"Trouvé $VERSION\" --notes-file \"$NOTES\""
