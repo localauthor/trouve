@@ -3,6 +3,11 @@
 What's new in each release. `release.sh` copies the section for the version you give it into
 the release's notes, so add that section (`## 0.4`, say) before releasing.
 
+## 0.5
+
+- Right-click a PDF ▸ **Save Pages as New PDF…** makes a separate PDF from chapters you tick or a range of pages, for a class, say. It leaves out highlights and notes unless you want them, keeps the printed page numbers, and doesn't touch the original.
+- Right-click a PDF ▸ **Edit Outline…** adds an outline (the chapters in the page badge's menu) to a PDF that has none, or changes the one it has. Select a heading in the preview and its words become the title.
+
 ## 0.4
 
 - ⌃N and ⌃P scroll the preview once you've clicked into it. In Reading View they always do, instead of moving to another file in the hidden list.

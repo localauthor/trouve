@@ -54,7 +54,7 @@ public indirect enum PDFValue: Equatable, Sendable {
         .string([0xFE, 0xFF] + value.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] })
     }
 
-    /// A text string's characters (PDFDocEncoding read as Latin-1, near enough).
+    /// A text string's characters.
     public var text: String? {
         guard case .string(let bytes) = self else { return nil }
         if bytes.starts(with: [0xFE, 0xFF]) {
@@ -62,8 +62,18 @@ public indirect enum PDFValue: Equatable, Sendable {
             return String(decoding: units, as: UTF16.self)
         }
         if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { return String(decoding: bytes.dropFirst(3), as: UTF8.self) }
-        return String(bytes.map { Character(Unicode.Scalar($0)) })
+        return String(String.UnicodeScalarView(bytes.map { Self.docEncoding[$0] ?? Unicode.Scalar($0) }))
     }
+
+    /// Where PDFDocEncoding, PDF's own 8-bit encoding, differs from Latin-1: dashes, curly quotes…
+    private static let docEncoding: [UInt8: Unicode.Scalar] = {
+        let accents = "\u{02D8}\u{02C7}\u{02C6}\u{02D9}\u{02DD}\u{02DB}\u{02DA}\u{02DC}"   // from 0x18
+        let others = "•†‡…—–ƒ⁄‹›−‰„“”‘’‚™\u{FB01}\u{FB02}ŁŒŠŸŽıłœšž"                         // from 0x80
+        var table: [UInt8: Unicode.Scalar] = [0xA0: "€"]
+        for (index, scalar) in accents.unicodeScalars.enumerated() { table[0x18 + UInt8(index)] = scalar }
+        for (index, scalar) in others.unicodeScalars.enumerated() { table[0x80 + UInt8(index)] = scalar }
+        return table
+    }()
 }
 
 /// A PDF dictionary, keeping the order of its keys.

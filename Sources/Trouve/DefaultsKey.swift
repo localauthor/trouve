@@ -32,6 +32,7 @@ enum DefaultsKey {
     static let bookOrbitExcludedLibraries = "bookOrbitExcludedLibraries"
     static let bookOrbitKindOrder = "bookOrbitKindOrder"
     static let bookOrbitFoldedKinds = "bookOrbitFoldedKinds"
+    static let savedPagesFolder = "savedPagesFolder"
     static let fileListColumns = "fileListColumns"
     static let fileListColumnWidths = "fileListColumnWidths"
     static let fileListSort = "fileListSort"
