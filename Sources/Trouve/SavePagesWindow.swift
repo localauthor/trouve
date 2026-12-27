@@ -242,9 +242,9 @@ private struct SavePagesView: View {
         } else {
             HStack {
                 Text("From page")
-                TextField("First page", text: $model.from).frame(width: 60)
+                TextField("First page", text: $model.from).frame(width: 80)
                 Text("to")
-                TextField("Last page", text: $model.to).frame(width: 60)
+                TextField("Last page", text: $model.to).frame(width: 80)
                 Text("as printed, or PDF pages").foregroundStyle(.secondary)
             }
         }
