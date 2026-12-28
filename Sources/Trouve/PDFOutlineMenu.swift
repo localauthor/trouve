@@ -62,7 +62,9 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
                 ]))
             }
             item.attributedTitle = attributed
-            item.toolTip = row.outline.label
+            // A tooltip only where the menu can't show the whole title.
+            let full = Self.fullTitle(of: row.outline)
+            if full.count > Self.titleLimit { item.toolTip = full }
             item.target = self
             item.representedObject = row.outline
             item.isEnabled = destination(of: row.outline) != nil
@@ -92,12 +94,18 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
         return String(document.index(for: page) + 1)
     }
 
+    private static let titleLimit = 60
+
     /// Long titles lose their middle, so both ends still say which entry it is.
     private static func title(of outline: PDFOutline) -> String {
-        let title = (outline.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "\n", with: " ")
-        guard title.count > 60 else { return title.isEmpty ? "Untitled" : title }
+        let title = fullTitle(of: outline)
+        guard title.count > titleLimit else { return title.isEmpty ? "Untitled" : title }
         return String(title.prefix(30)) + "…" + String(title.suffix(29))
+    }
+
+    private static func fullTitle(of outline: PDFOutline) -> String {
+        (outline.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\n", with: " ")
     }
 
     /// The deepest entry at or before `page`, with the entries above it: the last one in
