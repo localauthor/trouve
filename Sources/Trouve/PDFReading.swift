@@ -250,16 +250,21 @@ private struct GoToPageField: View {
     }
 }
 
-/// Edit menu items for the PDF in the preview.
-struct PDFReadingCommands: View {
+/// Go menu items for the PDF in the preview.
+struct PDFNavigationCommands: View {
     var body: some View {
-        Button("Go to Page…") { TrouvePDFView.inKeyWindow()?.askForPage() }
-            .keyboardShortcut("g", modifiers: [.command, .option])
-        Button("Edit Outline…") { TrouvePDFView.inKeyWindow()?.editOutline() }
         Button("Back in PDF") { TrouvePDFView.inKeyWindow()?.goBackInPDF() }
             .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
         Button("Forward in PDF") { TrouvePDFView.inKeyWindow()?.goForwardInPDF() }
             .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+        Button("Go to Page…") { TrouvePDFView.inKeyWindow()?.askForPage() }
+            .keyboardShortcut("g", modifiers: [.command, .option])
+    }
+}
+
+/// The highlight commands of the Edit menu.
+struct PDFMarkCommands: View {
+    var body: some View {
         Button(PDFMarks.highlightMenuTitle) { TrouvePDFView.inKeyWindow()?.marks.highlightSelection() }
             .keyboardShortcut("u", modifiers: .control)
         Button("Copy Highlights and Notes") { TrouvePDFView.inKeyWindow()?.marks.copyMarks() }
