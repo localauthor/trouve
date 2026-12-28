@@ -26,10 +26,10 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
         fill(menu as! OutlineMenu)
         if !menu.items.isEmpty { menu.addItem(.separator()) }
-        let add = NSMenuItem(title: "Add to Outline…", action: #selector(addEntry), keyEquivalent: "")
-        add.target = self
-        add.isEnabled = document.documentURL != nil
-        menu.addItem(add)
+        let edit = NSMenuItem(title: "Edit Outline…", action: #selector(editOutline), keyEquivalent: "")
+        edit.target = self
+        edit.isEnabled = document.documentURL != nil
+        menu.addItem(edit)
         let goTo = NSMenuItem(title: "Go to Page…", action: #selector(askForPage), keyEquivalent: "g")
         goTo.keyEquivalentModifierMask = [.command, .option]
         goTo.target = self
@@ -137,8 +137,8 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
         view.jump { view.go(to: target) }
     }
 
-    @objc private func addEntry() {
-        view?.addToOutline()
+    @objc private func editOutline() {
+        view?.editOutline()
     }
 
     @objc private func askForPage() {

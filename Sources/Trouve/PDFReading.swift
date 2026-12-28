@@ -98,10 +98,9 @@ final class TrouvePDFView: PDFView {
         if subviews.last !== jumpButtons { addSubview(jumpButtons, positioned: .above, relativeTo: nil) }
     }
 
-    /// Opens Edit Outline with an entry for the selected heading, or the page you're on.
-    func addToOutline() {
+    func editOutline() {
         guard let url = document?.documentURL else { return }
-        PDFToolPanel.shared.addToOutline(of: url)
+        PDFToolPanel.shared.editOutline(of: url)
     }
 
     /// The PDF's outline, as a menu just above the badge (see PDFOutlineMenu.swift).
@@ -256,9 +255,7 @@ struct PDFReadingCommands: View {
     var body: some View {
         Button("Go to Page…") { TrouvePDFView.inKeyWindow()?.askForPage() }
             .keyboardShortcut("g", modifiers: [.command, .option])
-        Button("Add to Outline…") {
-            if let view = TrouvePDFView.inKeyWindow() { view.addToOutline() } else { PDFToolPanel.shared.addToOpenOutline() }
-        }
+        Button("Edit Outline…") { TrouvePDFView.inKeyWindow()?.editOutline() }
         Button("Back in PDF") { TrouvePDFView.inKeyWindow()?.goBackInPDF() }
             .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
         Button("Forward in PDF") { TrouvePDFView.inKeyWindow()?.goForwardInPDF() }
@@ -271,7 +268,7 @@ struct PDFReadingCommands: View {
 
 /// A small dark badge over the PDF, for the page you're on: one or two centred lines.
 /// (Solid, not a material: over a white page a material turns light grey.)
-/// A click on it opens a menu: the PDF's outline, if it has one, Add to Outline and Go to Page.
+/// A click on it opens a menu: the PDF's outline, if it has one, Edit Outline and Go to Page.
 private final class PageBadge: NSView {
     private let top = NSTextField(labelWithString: "")
     private let bottom = NSTextField(labelWithString: "")
@@ -366,7 +363,7 @@ private final class PageBadge: NSView {
     }
 
     override func accessibilityHelp() -> String? {
-        hasOutline ? "Shows the table of contents" : "Shows Add to Outline and Go to Page"
+        hasOutline ? "Shows the table of contents" : "Shows Edit Outline and Go to Page"
     }
 
     /// The whole badge takes the click, not the text in it.
