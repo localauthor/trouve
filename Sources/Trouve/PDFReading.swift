@@ -141,6 +141,30 @@ final class TrouvePDFView: PDFView {
         DispatchQueue.main.async { [weak self] in self?.noteJump(from: from) }
     }
 
+    /// PDFKit calls this each time the mouse moves. Its own choice over a picture is a
+    /// pointing hand, so all over a scanned page, text included. This chooses as Preview does: a
+    /// text cursor over text, an arrow elsewhere, PDFKit's own cursor over links and form buttons.
+    override func setCursorFor(_ area: PDFAreaOfInterest) {
+        let point = window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }
+        if let point, isOverButtons(point) {
+            NSCursor.arrow.set()
+        } else if let point, marks.annotation(at: point)?.type == "Text" {
+            NSCursor.pointingHand.set()   // a click opens the note
+        } else if !area.isDisjoint(with: [.linkArea, .controlArea, .iconArea, .popupArea]) {
+            super.setCursorFor(area)
+        } else if !area.isDisjoint(with: [.textArea, .textFieldArea]) {
+            NSCursor.iBeam.set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
+    /// Whether `point` is on the page badge (when it takes clicks) or the Back and Forward buttons.
+    private func isOverButtons(_ point: NSPoint) -> Bool {
+        guard let superview, let hit = hitTest(convert(point, to: superview)) else { return false }
+        return hit.isDescendant(of: pageBadge) || hit.isDescendant(of: jumpButtons)
+    }
+
     /// The PDF shown in the window in front, if any.
     static func inKeyWindow() -> TrouvePDFView? {
         func find(_ view: NSView) -> TrouvePDFView? {
