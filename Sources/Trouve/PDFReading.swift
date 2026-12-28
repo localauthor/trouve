@@ -141,9 +141,9 @@ final class TrouvePDFView: PDFView {
         DispatchQueue.main.async { [weak self] in self?.noteJump(from: from) }
     }
 
-    /// PDFKit calls this each time the mouse moves. By itself it shows a hand all over the page;
-    /// this shows what Preview does: a text cursor over text, an arrow elsewhere, and PDFKit's
-    /// own cursor over links and form buttons.
+    /// PDFKit calls this each time the mouse moves. Its own choice was a hand all over the page
+    /// in Trouvé (not in a bare PDFView; why isn't known), so this chooses as Preview does: a
+    /// text cursor over text, an arrow elsewhere, PDFKit's own cursor over links and form buttons.
     override func setCursorFor(_ area: PDFAreaOfInterest) {
         let point = window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }
         if let point, isOverButtons(point) {
