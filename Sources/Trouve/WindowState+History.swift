@@ -58,6 +58,11 @@ struct FileHistory: Equatable {
         return steps[next]
     }
 
+    /// A file was renamed: Back and Forward find it under its new name.
+    mutating func rename(_ old: String, to new: String) {
+        for i in steps.indices where steps[i].path == old { steps[i].path = new }
+    }
+
     /// Notes the page of the PDF you're leaving.
     mutating func setPage(_ page: Int?, of path: String) {
         guard current?.path == path, let page else { return }

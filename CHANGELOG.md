@@ -11,6 +11,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 - Fixed: over a PDF the pointer was a hand everywhere. It's now a text cursor over text and an arrow elsewhere, as in Preview.
 - In the page badge's outline menu, a tooltip appears only for a title too long to show in full.
 - Tidier menus: **Go to Page…** and Back and Forward in PDF are now in the **Go** menu, and Save Pages, Edit Outline and Edit Page Labels are under **File ▸ PDF**. PDF commands are grayed out when no PDF is showing. The right-click submenu **Reading** is now **Reading Shelf**, as for ebooks.
+- Fixed: after you renamed a file, nothing was selected and the preview was empty. The renamed file now stays selected.
 
 ## 0.4
 

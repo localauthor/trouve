@@ -237,6 +237,20 @@ final class Indexer: @unchecked Sendable {
         enqueue { self.handle(paths) }
     }
 
+    /// A file was renamed in the app: its entry is moved at once, so it stays in the list (and
+    /// selected). Like tags, this doesn't wait for indexing. The paths are then checked as for
+    /// any change on disk.
+    func renamed(from old: String, to new: String) {
+        guard !closed.withLock({ $0 }) else { return }
+        tagQueue.async {
+            self.write("rename a file") { try self.db.move(from: old, to: new) }
+            DispatchQueue.main.async {
+                self.onTagsChange?()
+                self.update(paths: [old: false, new: false])
+            }
+        }
+    }
+
     /// The tags of a file were changed in the app: store them without reading the file again.
     /// This doesn't wait for indexing: the indexer queue can be busy with big PDFs for minutes.
     func updateTags(path: String, tags: [String]) {

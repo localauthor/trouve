@@ -49,6 +49,18 @@ private func record(_ path: String, content: String = "", tags: [String] = [], m
         return file
     }
 
+    @Test func renamedFileKeepsItsEntry() throws {
+        let index = try TemporaryIndex()
+        try index.db.save([record("/c/draft.txt", content: "pond")])
+        let before = try index.db.listFiles(inside: nil).map(\.id)
+        try index.db.move(from: "/c/draft.txt", to: "/c/walden.txt")
+        let after = try index.db.listFiles(inside: nil)
+        #expect(after.map(\.id) == before)
+        #expect(after.map(\.name) == ["walden.txt"])
+        #expect(paths(try index.db.search(typed: "walden pond ", inside: nil)) == ["/c/walden.txt"])
+        #expect(try index.db.search(typed: "draft ", inside: nil).isEmpty)
+    }
+
     @Test func unreadFileIsListedAndNeverLooksUpToDate() throws {
         let index = try TemporaryIndex()
         try index.db.save([unread("/c/walden.pdf", .onlineOnly, tags: ["pond"])])
