@@ -300,17 +300,20 @@ struct PDFPreview: View {
     /// Where the last page you were on is kept (see PageTracker in Reading.swift).
     let session: DatabaseSession
     @State private var document: PDFDocument?
+    /// The page to open at, and the document it goes with.
+    @State private var start: (document: PDFDocument, page: LastPage?)?
     @State private var loading = false
 
     private static let spinnerDelay: Duration = .milliseconds(150)
 
     var body: some View {
-        PDFKitView(document: document, find: find, session: session) { document = $0 }
+        PDFKitView(document: document, start: start, find: find, session: session) { document = $0 }
             .overlay {
                 if loading { ProgressView().controlSize(.small) }
             }
             .task(id: url) {
                 document = nil
+                start = nil
                 loading = false
                 let url = url
                 let spinner = Task { @MainActor in
@@ -321,8 +324,11 @@ struct PDFPreview: View {
                 let opened = await Task.detached(priority: .userInitiated) {
                     OpenedPDF(document: PDFDocument(url: url))
                 }.value
+                // Looked up before the PDF is shown, so its first page doesn't flash by.
+                let last = await session.lastPage(of: url.path)
                 guard !Task.isCancelled else { return }   // another file was selected meanwhile
                 loading = false
+                start = opened.document.map { ($0, last) }
                 document = opened.document
             }
     }
@@ -337,6 +343,7 @@ private struct OpenedPDF: @unchecked Sendable {
 /// The PDFView itself. It only shows the document it's given; `PDFPreview` opens it.
 private struct PDFKitView: NSViewRepresentable {
     let document: PDFDocument?
+    let start: (document: PDFDocument, page: LastPage?)?
     let find: PDFFindModel
     let session: DatabaseSession
     /// The view opened the file again, after another app changed it (see PDFMarks.swift).
@@ -363,7 +370,9 @@ private struct PDFKitView: NSViewRepresentable {
         if view.document !== document {
             view.document = document
             find.scheduleFind(immediately: true)   // highlight the search words in the new PDF
-            context.coordinator.show(document, session: session, find: find)   // at its last page
+            // At its last page. A document the view opened again has none looked up yet.
+            let known = start.flatMap { $0.document === document ? $0 : nil }
+            context.coordinator.show(document, known: known, session: session, find: find)
         }
         if find.pdfView !== view { find.pdfView = view }
     }

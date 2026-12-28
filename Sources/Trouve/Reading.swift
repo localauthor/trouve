@@ -738,7 +738,8 @@ final class PageTracker: NSObject {
     }
 
     /// A new PDF is in the view: turn to its last page.
-    func show(_ document: PDFDocument?, session: DatabaseSession, find: PDFFindModel) {
+    func show(_ document: PDFDocument?, known: (document: PDFDocument, page: LastPage?)?,
+              session: DatabaseSession, find: PDFFindModel) {
         pending?.cancel()
         tracking = false
         remembered = nil
@@ -753,17 +754,27 @@ final class PageTracker: NSObject {
             DispatchQueue.main.async { if self.view?.document === document { self.tracking = true } }
             return
         }
+        // In the same pass as the document is set, so only that page is ever drawn.
+        if let known {
+            turn(to: known.page, of: document, find: find)
+            return
+        }
         Task {
             let last = await session.lastPage(of: path)
-            guard let view, view.document === document else { return }   // another PDF by now
-            remembered = last?.page
-            if let last, last.page > 1, find.terms.isEmpty,
-               let page = document.page(at: min(last.page, document.pageCount) - 1) {
-                view.go(to: page)
-            }
-            // After the turn's own notification.
-            DispatchQueue.main.async { if view.document === document { self.tracking = true } }
+            guard view?.document === document else { return }   // another PDF by now
+            turn(to: last, of: document, find: find)
         }
+    }
+
+    private func turn(to last: LastPage?, of document: PDFDocument, find: PDFFindModel) {
+        guard let view else { return }
+        remembered = last?.page
+        if let last, last.page > 1, find.terms.isEmpty,
+           let page = document.page(at: min(last.page, document.pageCount) - 1) {
+            view.go(to: page)
+        }
+        // After the turn's own notification.
+        DispatchQueue.main.async { if view.document === document { self.tracking = true } }
     }
 
     /// PDFKit posts this on the main thread, but nothing promises it: hop there to be safe.
