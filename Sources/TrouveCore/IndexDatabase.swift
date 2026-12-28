@@ -491,6 +491,27 @@ public final class IndexDatabase: @unchecked Sendable {
         return result
     }
 
+    /// A file was renamed: its entry goes with it, so it stays the same file (same id, text
+    /// and date added), and isn't read again. Does nothing if `old` isn't in the index.
+    public func move(from old: String, to new: String) throws {
+        try writer.transaction {
+            // The index may spell accents either way, and SQLite compares bytes.
+            let spellings = [old, old.precomposedStringWithCanonicalMapping, old.decomposedStringWithCanonicalMapping]
+            var found: Int64?
+            for path in spellings where found == nil {
+                found = try writer.query("SELECT id FROM files WHERE path = ?", [path]) { $0.int(0) }.first
+            }
+            guard let id = found else { return }
+            // An entry left over at the new path is for a file that's no longer there.
+            try writer.execute("DELETE FROM fts WHERE rowid IN (SELECT id FROM files WHERE path = ? AND id != ?)", [new, id])
+            try writer.execute("DELETE FROM files WHERE path = ? AND id != ?", [new, id])
+            let name = (new as NSString).lastPathComponent
+            try writer.execute("UPDATE files SET path = ?, name = ? WHERE id = ?", [new, name, id])
+            try writer.execute("UPDATE fts SET name = ?, path = ? WHERE rowid = ?",
+                               [name.precomposedStringWithCanonicalMapping, new.precomposedStringWithCanonicalMapping, id])
+        }
+    }
+
     /// Removes these exact files from the index.
     public func delete(paths: [String]) throws {
         try writer.transaction {

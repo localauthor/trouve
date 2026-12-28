@@ -156,7 +156,8 @@ extension WindowState {
             return
         }
         session.fileMoved(from: url.path, to: destination.path)
-        session.indexer.update(paths: [url.path: false, destination.path: false])
+        session.indexer.renamed(from: url.path, to: destination.path)
+        fileHistory.rename(url.path, to: destination.path)
         guard let undoManager = nsWindow?.undoManager else { return }
         // Registered while undoing, this becomes the redo.
         undoManager.registerUndo(withTarget: self) { state in
