@@ -250,7 +250,7 @@ private struct GoToPageField: View {
     }
 }
 
-/// Edit menu items for the PDF in the preview.
+/// Go menu items for the PDF in the preview.
 struct PDFNavigationCommands: View {
     var body: some View {
         Button("Back in PDF") { TrouvePDFView.inKeyWindow()?.goBackInPDF() }
