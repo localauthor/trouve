@@ -159,7 +159,7 @@ to hand it to Readest.
 |---|---|
 | Go to a page | ⌥⌘G in the PDF preview, then a page number or the page's printed label (`xii`, `214`) |
 | Save part of a PDF | Right-click a PDF ▸ **Save Pages as New PDF…**: tick chapters from its outline, or give a range by printed label or PDF page. Highlights and notes are left out unless you untick the box. Text and pictures are copied as they are, and the original isn't changed. |
-| Add or change the outline | Right-click a PDF ▸ **Edit Outline…**. Go to a chapter in the preview, select its heading if you like, and click **Add at Current Page**; the arrows put an entry under the one above. Saved into the PDF like highlights, below. |
+| Add or change the outline | Right-click a PDF ▸ **Edit Outline…**, or choose **Edit Outline…** in the page badge's menu or the Edit menu. Go to a chapter in the preview, select its heading if you like, and click **Add at Current Page**; the arrows put an entry under the one above. Saved into the PDF like highlights, below. |
 | Change the page labels | Right-click a PDF ▸ **Edit Page Labels…**: one row for each run of pages (say `i, ii, iii` from PDF page 2 and `1, 2, 3` from page 13). Saved into the PDF like highlights, below. |
 | Highlight | Select text in the preview, then ⌃U (Edit ▸ Highlight Selection; change it in System Settings ▸ Keyboard ▸ Keyboard Shortcuts ▸ App Shortcuts), or right-click ▸ **Highlight** (or **Highlight in** ▸ a colour: yellow, green, blue, pink) |
 | Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ or a click elsewhere saves, Esc cancels |

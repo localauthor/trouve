@@ -13,11 +13,10 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
     private let path: [PDFOutline]
     let menu: NSMenu
 
-    /// Nil when the PDF has no outline.
+    /// Without an outline, the menu has only the items below it. Nil with no PDF.
     init?(view: TrouvePDFView) {
-        guard let document = view.document, let root = document.outlineRoot, root.numberOfChildren > 0 else {
-            return nil
-        }
+        guard let document = view.document else { return nil }
+        let root = document.outlineRoot ?? PDFOutline()
         self.view = view
         self.document = document
         let current = view.currentPage.map { document.index(for: $0) } ?? 0
@@ -26,7 +25,11 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
         super.init()
         menu.autoenablesItems = false
         fill(menu as! OutlineMenu)
-        menu.addItem(.separator())
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        let edit = NSMenuItem(title: "Edit Outline…", action: #selector(editOutline), keyEquivalent: "")
+        edit.target = self
+        edit.isEnabled = document.documentURL != nil
+        menu.addItem(edit)
         let goTo = NSMenuItem(title: "Go to Page…", action: #selector(askForPage), keyEquivalent: "g")
         goTo.keyEquivalentModifierMask = [.command, .option]
         goTo.target = self
@@ -62,7 +65,9 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
                 ]))
             }
             item.attributedTitle = attributed
-            item.toolTip = row.outline.label
+            // A tooltip only where the menu can't show the whole title.
+            let full = Self.fullTitle(of: row.outline)
+            if full.count > Self.titleLimit { item.toolTip = full }
             item.target = self
             item.representedObject = row.outline
             item.isEnabled = destination(of: row.outline) != nil
@@ -92,12 +97,18 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
         return String(document.index(for: page) + 1)
     }
 
+    private static let titleLimit = 60
+
     /// Long titles lose their middle, so both ends still say which entry it is.
     private static func title(of outline: PDFOutline) -> String {
-        let title = (outline.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "\n", with: " ")
-        guard title.count > 60 else { return title.isEmpty ? "Untitled" : title }
+        let title = fullTitle(of: outline)
+        guard title.count > titleLimit else { return title.isEmpty ? "Untitled" : title }
         return String(title.prefix(30)) + "…" + String(title.suffix(29))
+    }
+
+    private static func fullTitle(of outline: PDFOutline) -> String {
+        (outline.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\n", with: " ")
     }
 
     /// The deepest entry at or before `page`, with the entries above it: the last one in
@@ -124,6 +135,10 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
         // Moving the view posts PDFViewPageChanged, which keeps the reading's last page.
         guard let view else { return }
         view.jump { view.go(to: target) }
+    }
+
+    @objc private func editOutline() {
+        view?.editOutline()
     }
 
     @objc private func askForPage() {

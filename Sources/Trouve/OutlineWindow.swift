@@ -4,9 +4,16 @@ import SwiftUI
 import TrouveCore
 
 extension PDFToolPanel {
-    /// The Edit Outline window (right-click a PDF).
+    /// The Edit Outline window (right-click a PDF, the page badge's menu and the Edit menu).
+    /// One already open on this PDF comes forward, with what was typed.
     func editOutline(of url: URL) {
-        show("Edit Outline") { close in OutlineEditor(model: OutlineModel(url: url), close: close) }
+        if isOpen, outline?.url.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() {
+            bringForward()
+            return
+        }
+        let model = OutlineModel(url: url)
+        show("Edit Outline") { close in OutlineEditor(model: model, close: close) }
+        outline = model
     }
 }
 

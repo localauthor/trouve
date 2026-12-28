@@ -10,10 +10,19 @@ import TrouveCore
 final class PDFToolPanel {
     static let shared = PDFToolPanel()
     private var panel: NSPanel?
+    /// The Edit Outline window's entries, if that's the window last shown (see OutlineWindow.swift).
+    var outline: OutlineModel?
+
+    var isOpen: Bool { panel?.isVisible == true }
+
+    func bringForward() {
+        panel?.makeKeyAndOrderFront(nil)
+    }
 
     /// `content` gets what closes the window.
     func show(_ title: String, @ViewBuilder content: (_ close: @escaping () -> Void) -> some View) {
         panel?.close()
+        outline = nil
         let controller = NSHostingController(rootView: content { [weak self] in self?.panel?.close() })
         controller.sizingOptions = .preferredContentSize   // grows as rows are added
         let panel = NSPanel(contentViewController: controller)
