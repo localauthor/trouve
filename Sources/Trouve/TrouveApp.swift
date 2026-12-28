@@ -106,6 +106,7 @@ struct AppCommands: Commands {
     var body: some Commands {
         @Bindable var preferences = model.preferences
         let noSelection = selection.isEmpty
+        let pdf = state?.previewedPDF
         CommandGroup(after: .appInfo) {
             Button("Check for Updates…") { UpdateCheck.run() }   // see UpdateCheck.swift
         }
@@ -153,6 +154,12 @@ struct AppCommands: Commands {
                 .keyboardShortcut("t")
                 .disabled(noSelection)
             ReadingMenu(state: state, ids: selection)   // ⌃1 … ⌃4 (see Reading.swift)
+            Menu("PDF") {
+                Button("Save Pages as New PDF…") { if let pdf { PDFToolPanel.shared.savePages(of: pdf) } }
+                Button("Edit Outline…") { if let pdf { PDFToolPanel.shared.editOutline(of: pdf) } }
+                Button("Edit Page Labels…") { if let pdf { PDFToolPanel.shared.editPageLabels(of: pdf) } }
+            }
+            .disabled(pdf == nil)
             Button("Move to Trash") { state?.moveToTrash(selection) }   // Edit ▸ Undo puts them back
                 .disabled(noSelection)
         }
@@ -176,11 +183,12 @@ struct AppCommands: Commands {
             Button("Previous Match in Preview") { state?.pdfFind.previous(); state?.textFind.previous() }
                 .keyboardShortcut("g", modifiers: [.command, .shift])
                 .disabled(state == nil)
-            PDFReadingCommands()   // Go to Page… (see PDFReading.swift)
-            Divider()
             Button("Save Search…") { state?.beginSavingSearch() }
                 .keyboardShortcut("s")
                 .disabled(state?.isSearching != true)
+            Divider()
+            PDFMarkCommands()   // Highlight, Copy Highlights (see PDFReading.swift)
+                .disabled(pdf == nil)
         }
         CommandGroup(replacing: .sidebar) {
             Button(state?.sidebarShown == false ? "Show Sidebar" : "Hide Sidebar") {
@@ -211,6 +219,9 @@ struct AppCommands: Commands {
             Button("Forward") { state?.goForward() }
                 .keyboardShortcut("]")
                 .disabled(state?.fileHistory.canGoForward != true)
+            Divider()
+            PDFNavigationCommands()   // inside the PDF shown (see PDFReading.swift)
+                .disabled(pdf == nil)
             Divider()
             Button("Quick Search") { QuickSearchController.shared.toggle() }   // also the hotkey
         }

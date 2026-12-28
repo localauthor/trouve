@@ -131,8 +131,8 @@ changes files in your watched folders: one dropped from elsewhere is left alone,
 
 | To… | Do this |
 |---|---|
-| Put files on a shelf | Right-click ▸ **Reading** ▸ a shelf, or ⌃1, ⌃2… in shelf order (also in the **File** menu). Or drag them onto the shelf in the sidebar, or onto a shelf that's showing. The other shelves' tags come off. |
-| Take files off | Right-click ▸ **Reading** ▸ **Take Off Reading List** |
+| Put files on a shelf | Right-click ▸ **Reading Shelf** ▸ a shelf, or ⌃1, ⌃2… in shelf order (also in the **File** menu). Or drag them onto the shelf in the sidebar, or onto a shelf that's showing. The other shelves' tags come off. |
+| Take files off | Right-click ▸ **Reading Shelf** ▸ **Take Off Reading Shelf** |
 | Covers or a list | The **Covers / List** switch in the toolbar while a shelf shows. Covers are the first page of a PDF (or an EPUB's cover); other files show their icon. |
 | Put a shelf in order | Drag covers (or rows in the list) before one another. A file tagged elsewhere goes at the end until you move it. |
 | Add, rename or remove shelves | **Trouvé ▸ Settings… ▸ Reading**: each shelf's name and icon; drag to reorder. Renaming a shelf retags its files in your watched folders (after asking); removing one leaves its files' tags alone. Every database uses the same shelves. |
@@ -157,10 +157,10 @@ to hand it to Readest.
 
 | To… | Do this |
 |---|---|
-| Go to a page | ⌥⌘G in the PDF preview, then a page number or the page's printed label (`xii`, `214`) |
-| Save part of a PDF | Right-click a PDF ▸ **Save Pages as New PDF…**: tick chapters from its outline, or give a range by printed label or PDF page. Highlights and notes are left out unless you untick the box. Text and pictures are copied as they are, and the original isn't changed. |
-| Add or change the outline | Right-click a PDF ▸ **Edit Outline…**, or choose **Edit Outline…** in the page badge's menu or the Edit menu. Go to a chapter in the preview, select its heading if you like, and click **Add at Current Page**; the arrows put an entry under the one above. Saved into the PDF like highlights, below. |
-| Change the page labels | Right-click a PDF ▸ **Edit Page Labels…**: one row for each run of pages (say `i, ii, iii` from PDF page 2 and `1, 2, 3` from page 13). Saved into the PDF like highlights, below. |
+| Go to a page | **Go ▸ Go to Page…** (⌥⌘G), then a page number or the page's printed label (`xii`, `214`) |
+| Save part of a PDF | Right-click a PDF ▸ **Save Pages as New PDF…** (or **File ▸ PDF**): tick chapters from its outline, or give a range by printed label or PDF page. Highlights and notes are left out unless you untick the box. Text and pictures are copied as they are, and the original isn't changed. |
+| Add or change the outline | Right-click a PDF ▸ **Edit Outline…**, or choose **Edit Outline…** in the page badge's menu or **File ▸ PDF**. Go to a chapter in the preview, select its heading if you like, and click **Add at Current Page**; the arrows put an entry under the one above. Saved into the PDF like highlights, below. |
+| Change the page labels | Right-click a PDF ▸ **Edit Page Labels…** (or **File ▸ PDF**): one row for each run of pages (say `i, ii, iii` from PDF page 2 and `1, 2, 3` from page 13). Saved into the PDF like highlights, below. |
 | Highlight | Select text in the preview, then ⌃U (Edit ▸ Highlight Selection; change it in System Settings ▸ Keyboard ▸ Keyboard Shortcuts ▸ App Shortcuts), or right-click ▸ **Highlight** (or **Highlight in** ▸ a colour: yellow, green, blue, pink) |
 | Note on a highlight | Right-click the highlight ▸ **Add Note…** / **Edit Note…**; ⌘↩ or a click elsewhere saves, Esc cancels |
 | Note on the page | Right-click ▸ **Add Note Here…**; click a note to read or change it |

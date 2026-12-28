@@ -101,6 +101,13 @@ extension WindowState {
         items(ids).filter { !EbookShelves.isEbook($0) && $0.url.pathExtension.lowercased() == "pdf" }.map(\.url)
     }
 
+    /// The PDF the preview shows: the one file selected, if it's a PDF.
+    var previewedPDF: URL? {
+        guard selection.count == 1, let item = selectedItem, !item.isFolder, !EbookShelves.isEbook(item),
+              item.url.pathExtension.lowercased() == "pdf" else { return nil }
+        return item.url
+    }
+
     func hasPDF(_ ids: Set<Int64>) -> Bool {
         !pdfs(ids).isEmpty
     }

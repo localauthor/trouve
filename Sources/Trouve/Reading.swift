@@ -336,14 +336,14 @@ extension DatabaseSession {
 
 // MARK: - Menus
 
-/// The shelves (⌃1 … ⌃9, in order) and Take Off Reading List: for the File menu and the
+/// The shelves (⌃1 … ⌃9, in order) and Take Off Reading Shelf: for the File menu and the
 /// list's right-click menu.
 struct ReadingMenu: View {
     let state: WindowState?
     let ids: Set<Int64>
 
     var body: some View {
-        Menu("Reading") {
+        Menu("Reading Shelf") {
             ForEach(Array(ShelfSettings.shared.usable.enumerated()), id: \.element.id) { index, shelf in
                 let toggle = Toggle(shelf.title, isOn: Binding(
                     get: { state?.allOn(shelf, ids) ?? false },
@@ -355,7 +355,7 @@ struct ReadingMenu: View {
                 }
             }
             Divider()
-            Button("Take Off Reading List") { state?.place(ids, on: nil) }
+            Button("Take Off Reading Shelf") { state?.place(ids, on: nil) }
         }
         .disabled(state == nil || ids.isEmpty)
     }
@@ -455,7 +455,7 @@ struct CoverGrid: View {
         .overlay {
             if items.isEmpty {
                 ContentUnavailableView("Nothing on \(shelf.title)", systemImage: shelf.symbol,
-                                       description: Text("Drop files here, or right-click files ▸ Reading."))
+                                       description: Text("Drop files here, or right-click files ▸ Reading Shelf."))
             }
         }
         .background(GeometryReader { space in
