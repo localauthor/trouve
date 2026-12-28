@@ -8,6 +8,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 - Right-click a PDF ▸ **Save Pages as New PDF…** makes a separate PDF from chapters you tick or a range of pages, for a class, say. It leaves out highlights and notes unless you want them, keeps the printed page numbers, and doesn't touch the original.
 - Right-click a PDF ▸ **Edit Outline…** adds an outline (the chapters in the page badge's menu) to a PDF that has none, or changes the one it has. Select a heading in the preview and its words become the title.
 - **Help ▸ Trouvé Help** (⌘?) opens a window that lists the search syntax and the keyboard shortcuts, including the ones you've changed. It works offline.
+- Fixed: over a PDF the pointer was a hand everywhere. It's now a text cursor over text and an arrow elsewhere, as in Preview.
 
 ## 0.4
 
