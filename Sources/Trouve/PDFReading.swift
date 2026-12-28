@@ -64,7 +64,7 @@ final class TrouvePDFView: PDFView {
             view.marks.documentChanged()
             view.jumps = PDFJumps()   // a new PDF: its own jumps
             view.jumpsChanged()
-            view.pageBadge.hasMenu = (view.document?.outlineRoot?.numberOfChildren ?? 0) > 0
+            view.pageBadge.hasOutline = (view.document?.outlineRoot?.numberOfChildren ?? 0) > 0
             view.showPage()
         }
     }
@@ -96,6 +96,12 @@ final class TrouvePDFView: PDFView {
         // PDFKit may add views of its own: keep the badge on top.
         if subviews.last !== pageBadge { addSubview(pageBadge, positioned: .above, relativeTo: nil) }
         if subviews.last !== jumpButtons { addSubview(jumpButtons, positioned: .above, relativeTo: nil) }
+    }
+
+    /// Opens Edit Outline with an entry for the selected heading, or the page you're on.
+    func addToOutline() {
+        guard let url = document?.documentURL else { return }
+        PDFToolPanel.shared.addToOutline(of: url)
     }
 
     /// The PDF's outline, as a menu just above the badge (see PDFOutlineMenu.swift).
@@ -250,6 +256,9 @@ struct PDFReadingCommands: View {
     var body: some View {
         Button("Go to Page…") { TrouvePDFView.inKeyWindow()?.askForPage() }
             .keyboardShortcut("g", modifiers: [.command, .option])
+        Button("Add to Outline…") {
+            if let view = TrouvePDFView.inKeyWindow() { view.addToOutline() } else { PDFToolPanel.shared.addToOpenOutline() }
+        }
         Button("Back in PDF") { TrouvePDFView.inKeyWindow()?.goBackInPDF() }
             .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
         Button("Forward in PDF") { TrouvePDFView.inKeyWindow()?.goForwardInPDF() }
@@ -262,20 +271,16 @@ struct PDFReadingCommands: View {
 
 /// A small dark badge over the PDF, for the page you're on: one or two centred lines.
 /// (Solid, not a material: over a white page a material turns light grey.)
-/// When the PDF has an outline, a click on it opens the outline as a menu.
+/// A click on it opens a menu: the PDF's outline, if it has one, Add to Outline and Go to Page.
 private final class PageBadge: NSView {
     private let top = NSTextField(labelWithString: "")
     private let bottom = NSTextField(labelWithString: "")
     /// A faint list icon, so you can tell the PDF has an outline; white under the pointer.
     private let outlineIcon = NSImageView()
     var openMenu: (() -> Void)?
-    /// The PDF has an outline: the badge takes clicks and lights up under the pointer.
-    var hasMenu = false {
-        didSet {
-            if !hasMenu { hovering = false }
-            outlineIcon.isHidden = !hasMenu
-            setAccessibilityRole(hasMenu ? .button : .staticText)
-        }
+    /// Shows the list icon.
+    var hasOutline = false {
+        didSet { outlineIcon.isHidden = !hasOutline }
     }
     /// The outline menu is open.
     var isOpen = false { didSet { updateBackground() } }
@@ -322,7 +327,7 @@ private final class PageBadge: NSView {
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
         ])
         setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
+        setAccessibilityRole(.button)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -332,7 +337,7 @@ private final class PageBadge: NSView {
     }
 
     private func updateBackground() {
-        let lit = hasMenu && (hovering || isOpen)
+        let lit = hovering || isOpen
         outlineIcon.contentTintColor = NSColor.white.withAlphaComponent(lit ? 1 : 0.55)
         layer?.backgroundColor = (lit ? NSColor(white: 0.22, alpha: 0.85) : NSColor.black.withAlphaComponent(0.72)).cgColor
     }
@@ -344,26 +349,26 @@ private final class PageBadge: NSView {
                                        owner: self, userInfo: nil))
     }
 
-    override func mouseEntered(with event: NSEvent) { hovering = hasMenu }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func mouseDown(with event: NSEvent) {
-        guard hasMenu else { return super.mouseDown(with: event) }
         openMenu?()
         // The pointer may have left while the menu was open.
         hovering = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false
     }
 
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { hasMenu }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func accessibilityPerformPress() -> Bool {
-        guard hasMenu else { return false }
         openMenu?()
         return true
     }
 
-    override func accessibilityHelp() -> String? { hasMenu ? "Shows the table of contents" : nil }
+    override func accessibilityHelp() -> String? {
+        hasOutline ? "Shows the table of contents" : "Shows Add to Outline and Go to Page"
+    }
 
-    /// Without an outline, clicks and scrolls go through to the PDF.
-    override func hitTest(_ point: NSPoint) -> NSView? { hasMenu && frame.contains(point) ? self : nil }
+    /// The whole badge takes the click, not the text in it.
+    override func hitTest(_ point: NSPoint) -> NSView? { !isHidden && frame.contains(point) ? self : nil }
 }

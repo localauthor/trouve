@@ -6,8 +6,30 @@ import TrouveCore
 extension PDFToolPanel {
     /// The Edit Outline window (right-click a PDF).
     func editOutline(of url: URL) {
-        show("Edit Outline") { close in OutlineEditor(model: OutlineModel(url: url), close: close) }
+        let model = OutlineModel(url: url)
+        show("Edit Outline") { close in OutlineEditor(model: model, close: close) }
+        outline = model
     }
+
+    /// Add to Outline… (the page badge's menu and the Edit menu): the Edit Outline window
+    /// with an entry already added. A window already open on this PDF keeps what was typed.
+    func addToOutline(of url: URL) {
+        if let open = openOutline, open.url.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() {
+            open.add()
+            bringForward()
+            return
+        }
+        editOutline(of: url)
+        outline?.addsOnLoad = true
+    }
+
+    /// The same, from the Edit menu while the window itself has the keyboard.
+    func addToOpenOutline() {
+        openOutline?.add()
+    }
+
+    /// The Edit Outline window's entries, while it's open.
+    private var openOutline: OutlineModel? { isOpen ? outline : nil }
 }
 
 /// The entries as typed, and saving them into the PDF (see `PDFUpdate`).
@@ -37,6 +59,8 @@ final class OutlineModel {
     }
 
     let url: URL
+    /// Opened by Add to Outline…: add an entry once the file's are read.
+    var addsOnLoad = false
     var rows: [Row] = []
     private(set) var state = State.loading
     private(set) var pageCount = 0
@@ -70,6 +94,7 @@ final class OutlineModel {
         rows = saved.map { Row($0) }
         state = .ready
         noteSelection()
+        if addsOnLoad { add() }
     }
 
     // MARK: What was typed
@@ -111,6 +136,7 @@ final class OutlineModel {
     /// Adds an entry for the selected heading, or for the page the preview shows, after those
     /// that come before it in the PDF.
     func add() {
+        guard state == .ready else { return }
         problem = nil
         guard let view = TrouvePDFView.showing(url), let document = view.document, let current = view.currentPageNumber else {
             problem = "Show this PDF in the preview first."
@@ -214,11 +240,15 @@ private struct OutlineEditor: View {
                     }
                 }
                 .frame(height: min(CGFloat(model.rows.count) * Self.rowHeight, 320))
-                .onChange(of: model.added) { _, added in
-                    guard let added else { return }
+                // A task, not onChange: Add to Outline… adds before the list is on screen.
+                .task(id: model.added) {
+                    guard let added = model.added else { return }
                     scroll.scrollTo(added)
                     // Without a heading, the title is what's missing.
-                    if model.rows.first(where: { $0.id == added })?.entry.title.isEmpty == true { focused = added }
+                    guard model.rows.first(where: { $0.id == added })?.entry.title.isEmpty == true else { return }
+                    // A row scrolled to isn't there to take the keyboard until it's laid out.
+                    try? await Task.sleep(for: .milliseconds(50))
+                    focused = added
                 }
             }
         }

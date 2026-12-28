@@ -13,11 +13,10 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
     private let path: [PDFOutline]
     let menu: NSMenu
 
-    /// Nil when the PDF has no outline.
+    /// Without an outline, the menu has only the items below it. Nil with no PDF.
     init?(view: TrouvePDFView) {
-        guard let document = view.document, let root = document.outlineRoot, root.numberOfChildren > 0 else {
-            return nil
-        }
+        guard let document = view.document else { return nil }
+        let root = document.outlineRoot ?? PDFOutline()
         self.view = view
         self.document = document
         let current = view.currentPage.map { document.index(for: $0) } ?? 0
@@ -26,7 +25,11 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
         super.init()
         menu.autoenablesItems = false
         fill(menu as! OutlineMenu)
-        menu.addItem(.separator())
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        let add = NSMenuItem(title: "Add to Outline…", action: #selector(addEntry), keyEquivalent: "")
+        add.target = self
+        add.isEnabled = document.documentURL != nil
+        menu.addItem(add)
         let goTo = NSMenuItem(title: "Go to Page…", action: #selector(askForPage), keyEquivalent: "g")
         goTo.keyEquivalentModifierMask = [.command, .option]
         goTo.target = self
@@ -132,6 +135,10 @@ final class PDFOutlineMenu: NSObject, NSMenuDelegate {
         // Moving the view posts PDFViewPageChanged, which keeps the reading's last page.
         guard let view else { return }
         view.jump { view.go(to: target) }
+    }
+
+    @objc private func addEntry() {
+        view?.addToOutline()
     }
 
     @objc private func askForPage() {
