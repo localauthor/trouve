@@ -84,7 +84,8 @@ struct MovableSectionHeader<Accessory: View>: View {
             Spacer()
         }
         .contentShape(Rectangle())
-        .onTapGesture { isExpanded?.wrappedValue.toggle() }
+        // Only where we do the folding: macOS handles clicks on the other headers itself.
+        .gesture(isExpanded.map { expanded in TapGesture().onEnded { expanded.wrappedValue.toggle() } })
         .accessibilityActions {
             if let isExpanded {
                 Button(isExpanded.wrappedValue ? "Fold" : "Unfold") { isExpanded.wrappedValue.toggle() }
