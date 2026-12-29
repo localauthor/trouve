@@ -107,9 +107,9 @@ struct SidebarView: View {
             }
         case .tags:
             // Right-click a tag to rename or delete it; drop files on it to tag them.
-            // Folded by leaving its rows out, not with Section(isExpanded:): there a click on the
-            // header has the outline view and SwiftUI both fold the section, and the app crashed
-            // in that update (a row already freed, macOS 15.7).
+            // Folded by leaving its rows out, not with Section(isExpanded:): the app crashed once when
+            // the header was clicked, in AppKit's code for that section's fold arrow (macOS 15.7,
+            // a row already freed). It couldn't be reproduced, so this avoids that code.
             Section {
                 if state.session.tagSectionExpanded {
                     ForEach(state.session.sidebarTags, id: \.self) { tag in
