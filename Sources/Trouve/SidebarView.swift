@@ -107,14 +107,20 @@ struct SidebarView: View {
             }
         case .tags:
             // Right-click a tag to rename or delete it; drop files on it to tag them.
-            Section(isExpanded: Bindable(state.session).tagSectionExpanded) {
-                ForEach(state.session.sidebarTags, id: \.self) { tag in
-                    TagSidebarRow(tag: tag)   // (TagChips.swift)
-                        .tag(SidebarItem.tag(tag))
+            // Folded by leaving its rows out, not with Section(isExpanded:): the app crashed once when
+            // the header was clicked, in AppKit's code for that section's fold arrow (macOS 15.7,
+            // a row already freed). It couldn't be reproduced, so this avoids that code.
+            Section {
+                if state.session.tagSectionExpanded {
+                    ForEach(state.session.sidebarTags, id: \.self) { tag in
+                        TagSidebarRow(tag: tag)   // (TagChips.swift)
+                            .tag(SidebarItem.tag(tag))
+                    }
                 }
             } header: {
-                header(section) { EmptyView() }
+                header(section, isExpanded: Bindable(state.session).tagSectionExpanded) { EmptyView() }
             }
+            .collapsible(false)   // no fold arrow from macOS next to ours
         case .folders:
             Section {
                 ForEach(state.session.folderRows) { row in
@@ -140,8 +146,10 @@ struct SidebarView: View {
         }
     }
 
-    private func header<Accessory: View>(_ section: SidebarSection, @ViewBuilder accessory: () -> Accessory) -> some View {
-        MovableSectionHeader(section: section, orderRaw: Bindable(state.session).sectionOrder, visible: visibleSections, accessory: accessory)
+    private func header<Accessory: View>(_ section: SidebarSection, isExpanded: Binding<Bool>? = nil,
+                                         @ViewBuilder accessory: () -> Accessory) -> some View {
+        MovableSectionHeader(section: section, orderRaw: Bindable(state.session).sectionOrder, visible: visibleSections,
+                             isExpanded: isExpanded, accessory: accessory)
     }
 }
 

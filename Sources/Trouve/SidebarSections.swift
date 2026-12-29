@@ -64,6 +64,8 @@ struct MovableSectionHeader<Accessory: View>: View {
     @Binding var orderRaw: String
     /// Sections currently in the sidebar, in order (hidden ones can't be swapped with).
     let visible: [SidebarSection]
+    /// For a section that remembers whether it's folded: a click on the header folds or unfolds it.
+    var isExpanded: Binding<Bool>?
     @ViewBuilder var accessory: Accessory
     @State private var targeted = false
 
@@ -73,9 +75,22 @@ struct MovableSectionHeader<Accessory: View>: View {
             // Next to the title, not at the right edge: the fold arrow that appears there on
             // hover pushed buttons around.
             accessory
+            if let isExpanded {
+                Image(systemName: "chevron.right")
+                    .imageScale(.small)
+                    .rotationEffect(.degrees(isExpanded.wrappedValue ? 90 : 0))
+                    .accessibilityHidden(true)
+            }
             Spacer()
         }
         .contentShape(Rectangle())
+        // Only where we do the folding: macOS handles clicks on the other headers itself.
+        .gesture(isExpanded.map { expanded in TapGesture().onEnded { expanded.wrappedValue.toggle() } })
+        .accessibilityActions {
+            if let isExpanded {
+                Button(isExpanded.wrappedValue ? "Fold" : "Unfold") { isExpanded.wrappedValue.toggle() }
+            }
+        }
         .overlay(alignment: .top) {
             if targeted {
                 Rectangle().fill(Color.accentColor).frame(height: 2).offset(y: -3)

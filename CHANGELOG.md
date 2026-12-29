@@ -13,6 +13,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 - Tidier menus: **Go to Page…** and Back and Forward in PDF are now in the **Go** menu, and Save Pages, Edit Outline and Edit Page Labels are under **File ▸ PDF**. PDF commands are grayed out when no PDF is showing. The right-click submenu **Reading** is now **Reading Shelf**, as for ebooks.
 - Fixed: after you renamed a file, nothing was selected and the preview was empty. The renamed file now stays selected.
 - A PDF no longer flashes its first page before opening at the page you were on.
+- Changed how the sidebar's **Tags** section folds, after a crash when its heading was clicked. Its arrow is now always shown, next to the heading.
 
 ## 0.4
 
