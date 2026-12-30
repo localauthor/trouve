@@ -14,6 +14,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 - Fixed: after you renamed a file, nothing was selected and the preview was empty. The renamed file now stays selected.
 - A PDF no longer flashes its first page before opening at the page you were on.
 - Changed how the sidebar's **Tags** section folds, after a crash when its heading was clicked. Its arrow is now always shown, next to the heading.
+- Fixed: a file or folder with an accent in its name could stay in the list under its old name after another app renamed, moved or deleted it.
 
 ## 0.4
 

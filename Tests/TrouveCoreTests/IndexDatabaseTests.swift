@@ -61,6 +61,33 @@ private func record(_ path: String, content: String = "", tags: [String] = [], m
         #expect(try index.db.search(typed: "draft ", inside: nil).isEmpty)
     }
 
+    /// A file that's gone is reported with its accents as the program that renamed or deleted it
+    /// wrote them, which can differ from the index (the walker gives the spelling on disk).
+    @Test func deletedFileIsForgottenHoweverItsAccentsAreWritten() throws {
+        let composed = "Si\u{E2}n", decomposed = "Sia\u{302}n"
+        for (indexed, reported) in [
+            ("/c/\(decomposed).pdf", "/c/\(composed).pdf"),
+            ("/c/\(composed).pdf", "/c/\(decomposed).pdf"),
+            ("/c/\(composed)/\(decomposed).pdf", "/c/\(composed)/\(composed).pdf"),   // written both ways in one path
+        ] {
+            #expect(!indexed.utf8.elementsEqual(reported.utf8))
+            let index = try TemporaryIndex()
+            try index.db.save([record(indexed, content: "pond"), record("/c/Sian.pdf", content: "pond")])
+            try index.db.delete(paths: [reported])
+            #expect(try allPaths(index.db) == ["/c/Sian.pdf"])
+            #expect(paths(try index.db.search(typed: "pond ", inside: nil)) == ["/c/Sian.pdf"])
+        }
+    }
+
+    @Test func deletedFolderIsForgottenHoweverItsAccentsAreWritten() throws {
+        let index = try TemporaryIndex()
+        try index.db.save([record("/c/Cafe\u{301}/a.pdf", content: "pond"), record("/c/Cafe\u{301}/deep/b.pdf"),
+                           record("/c/Cafe\u{301} 2/c.pdf", content: "pond"), record("/c/Cafe/d.pdf")])
+        try index.db.deleteFiles(inside: "/c/Caf\u{E9}")
+        #expect(try allPaths(index.db) == ["/c/Cafe\u{301} 2/c.pdf", "/c/Cafe/d.pdf"])
+        #expect(paths(try index.db.search(typed: "pond ", inside: nil)) == ["/c/Cafe\u{301} 2/c.pdf"])
+    }
+
     @Test func unreadFileIsListedAndNeverLooksUpToDate() throws {
         let index = try TemporaryIndex()
         try index.db.save([unread("/c/walden.pdf", .onlineOnly, tags: ["pond"])])
