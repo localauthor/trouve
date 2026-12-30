@@ -512,24 +512,42 @@ public final class IndexDatabase: @unchecked Sendable {
         }
     }
 
-    /// Removes these exact files from the index.
+    /// Removes these files from the index, however their accents are written: a file that's gone
+    /// is reported as the program that renamed or deleted it spelled it, not as the index does.
     public func delete(paths: [String]) throws {
+        let accented = Set(paths.filter { !Self.isASCII($0) })
+        let stored = accented.isEmpty ? [] : try storedPaths { accented.contains($0) }
         try writer.transaction {
-            for path in paths {
+            for path in paths.filter(Self.isASCII) + stored {
                 try writer.execute("DELETE FROM fts WHERE rowid IN (SELECT id FROM files WHERE path = ?)", [path])
                 try writer.execute("DELETE FROM files WHERE path = ?", [path])
             }
         }
     }
 
-    /// Removes every file inside `folder` (at any depth) from the index.
+    /// Removes every file inside `folder` (at any depth) from the index, however its accents
+    /// are written (see `delete(paths:)`).
     public func deleteFiles(inside folder: String) throws {
         let (low, high) = Self.range(inside: folder)
+        guard Self.isASCII(folder) else {
+            let stored = try storedPaths { $0.hasPrefix(low) }
+            if !stored.isEmpty { try delete(paths: stored) }
+            return
+        }
         try writer.transaction {
             try writer.execute("DELETE FROM fts WHERE rowid IN (SELECT id FROM files WHERE path >= ? AND path < ?)", [low, high])
             try writer.execute("DELETE FROM files WHERE path >= ? AND path < ?", [low, high])
         }
     }
+
+    /// The indexed paths that match, as the index spells them. SQLite compares bytes, but Swift
+    /// compares by meaning: "é" matches whether it's one character or an e and an accent.
+    private func storedPaths(where matches: (String) -> Bool) throws -> [String] {
+        try writer.query("SELECT path FROM files") { $0.string(0) }.filter(matches)
+    }
+
+    /// Whether a path can be written in only one way, so SQLite can look it up as it is.
+    private static func isASCII(_ path: String) -> Bool { path.utf8.allSatisfy { $0 < 0x80 } }
 
     /// Empties the whole index (used by "Rebuild Index").
     ///
