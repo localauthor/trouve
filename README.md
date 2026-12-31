@@ -82,6 +82,7 @@ open build/Trouvé.app
 
 You can also drag `Trouvé.app` into your Applications folder and open it from there like any other app.
 After changing the code, run `./build.sh` again. Quit the app first.
+`swift test` runs the tests. GitHub also builds and tests every pull request (`.github/workflows/checks.yml`).
 
 To stop macOS asking for folder access again after every build, run `./make-signing-identity.sh`
 once first (it makes a certificate in your own keychain).

@@ -1,0 +1,61 @@
+# Builds and tests every pull request, and main after each merge, on GitHub's Macs.
+# It only checks: it has no certificates or passwords, and publishes nothing.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces a run that's still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The two jobs run at the same time. macos-15's standard tools are Swift 6.1.
+jobs:
+  test:
+    name: Test
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: swift test
+
+  app:
+    name: Build the app
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # all commits and tags: build.sh works out the version from them
+          persist-credentials: false
+
+      - name: Check the scripts for syntax errors
+        run: for script in *.sh Icon/*.sh; do bash -n "$script"; done
+
+      - name: Compile
+        run: swift build -c release
+
+      # There's no certificate here, so build.sh signs ad hoc.
+      - name: Make the app
+        env:
+          BUILD_DIR: ${{ runner.temp }}/app
+          BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          ./build.sh
+          codesign --verify --deep --strict --verbose=2 "$BUILD_DIR/Trouvé.app"
+          codesign --verify --strict --verbose=2 "$BIN_DIR/trouve-search"
+          plutil -p "$BUILD_DIR/Trouvé.app/Contents/Info.plist" | grep Version
+
+      - name: Make the connector for the Claude app
+        run: |
+          ./build-connector.sh
+          unzip -p build/Trouve.mcpb manifest.json | python3 -m json.tool >/dev/null
