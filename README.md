@@ -85,6 +85,7 @@ After changing the code, run `./build.sh` again. Quit the app first.
 
 To stop macOS asking for folder access again after every build, run `./make-signing-identity.sh`
 once first (it makes a certificate in your own keychain).
+If you have an Apple Developer ID certificate, `build.sh` uses that instead and you can skip this step.
 
 The build is signed only for this Mac. If you copy `Trouvé.app` to another Mac, macOS will block it; build it there instead.
 
