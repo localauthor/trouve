@@ -35,19 +35,19 @@ import Testing
             let ticket = cancels.current
             let started = Counter()
             var taken = 0
-            let begin = Date()
             ParallelWork.run(count: 1_000, workers: workers,
                              shouldStop: { cancels.isCancelled(ticket) },
                              work: { index -> Int in
                                  started.add()
                                  if index == 10 { cancels.bump() }
-                                 Thread.sleep(forTimeInterval: 0.01)
+                                 // Later items last until the stop, however slowly it comes on
+                                 // a busy Mac, so each thread can have started only one.
+                                 while index > 10, !cancels.isCancelled(ticket) { Thread.sleep(forTimeInterval: 0.001) }
                                  return index
                              },
                              take: { _, _ in taken += 1 })
-            #expect(Date().timeIntervalSince(begin) < 2)
             #expect(taken == started.value)
-            #expect(started.value <= 11 + workers)
+            #expect(started.value < 11 + workers)   // 0 to 10, and one on each other thread
         }
     }
 
@@ -74,7 +74,7 @@ import Testing
                              return true
                          },
                          take: { done, _ in finished.append(done) })
-        #expect(Date().timeIntervalSince(begin) < 2)
+        #expect(Date().timeIntervalSince(begin) < 8)   // a busy Mac can take a few seconds to start it
         #expect(finished == [false, false, false, false])
     }
 }

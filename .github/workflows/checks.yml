@@ -20,18 +20,20 @@ jobs:
   test:
     name: Test
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: swift --version
-      - run: swift test
+      # One at a time: several tests wait for background threads, and on a Mac with only
+      # 3 cores, like this one, macOS starts none while 3 tests are waiting.
+      - run: swift test --no-parallel
 
   app:
     name: Build the app
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
