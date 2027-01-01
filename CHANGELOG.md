@@ -5,6 +5,7 @@ the release's notes, so add that section (`## 0.4`, say) before releasing.
 
 ## 0.5
 
+- Fixed: in Details, **Last page** and **Pages** could appear a moment late and push the tags down just as you clicked one.
 - Right-click a PDF ▸ **Save Pages as New PDF…** makes a separate PDF from chapters you tick or a range of pages, for a class, say. It leaves out highlights and notes unless you want them, keeps the printed page numbers, and doesn't touch the original.
 - Right-click a PDF ▸ **Edit Outline…** adds an outline (the chapters in the page badge's menu) to a PDF that has none, or changes the one it has. Select a heading in the preview and its words become the title. It's also in the page badge's menu and **File ▸ PDF**; the badge now has a menu on every PDF.
 - **Help ▸ Trouvé Help** (⌘?) opens a window that lists the search syntax and the keyboard shortcuts, including the ones you've changed. It works offline.

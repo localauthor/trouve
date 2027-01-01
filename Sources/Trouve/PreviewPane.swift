@@ -108,7 +108,8 @@ extension FileItem {
 private struct FileInfo: View {
     @Environment(WindowState.self) private var state
     let item: FileItem
-    @State private var pageCount: Int?
+    /// The page count read from the file, and which file it's for.
+    @State private var counted: (path: String, pages: Int?)?
     /// Where you were when Trouvé last showed this PDF (see PageTracker).
     @State private var lastPage: LastPage?
     /// Why its text can't be searched, if it can't.
@@ -120,13 +121,15 @@ private struct FileInfo: View {
             row("Kind", item.kind)
             row("Size", ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
             if let pageCount { row("Pages", pageCount.formatted()) }
-            if let textNote { row("Text", textNote.text).help(textNote.help) }
-            if let lastPage { row("Last page", lastPage.text(total: true)) }
+            // These two are looked up after the rest shows. Under the preview the details grow
+            // upward, so they go above Tags; beside it they grow downward, so they go below.
+            if !state.preferences.previewBelow { lateRows }
             row("Modified", item.modified.formatted(date: .abbreviated, time: .shortened))
             GridRow {
                 Text("Tags").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
                 TagChips(item: item)
             }
+            if state.preferences.previewBelow { lateRows }
             GridRow {
                 Text("Comments").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
                 CommentField(item: item)
@@ -146,14 +149,14 @@ private struct FileInfo: View {
         .task(id: item.version) {
             // Only PDFs have a page count; reading it opens the file, so do it off the main thread.
             // An online-only one isn't opened (that would download it): the index may know.
-            pageCount = nil
+            counted = nil
             guard item.url.pathExtension.lowercased() == "pdf" else { return }
-            let url = item.url, indexed = item.pages
+            let path = item.path, url = item.url, indexed = item.pages
             let count = await Task.detached(priority: .utility) { () -> Int? in
                 if FileContents.isOnlineOnly(url) { return indexed > 0 ? indexed : nil }
                 return CGPDFDocument(url as CFURL)?.numberOfPages
             }.value
-            if !Task.isCancelled { pageCount = count }
+            if !Task.isCancelled { counted = (path, count) }
         }
         // The item changes when the index has read the file, so the note is then made again.
         .task(id: item) { await updateTextNote() }
@@ -165,6 +168,19 @@ private struct FileInfo: View {
         .textSelection(.enabled)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What the file says once it's read; until then the index's count, so the row is there
+    /// from the start and nothing under it moves.
+    private var pageCount: Int? {
+        guard item.url.pathExtension.lowercased() == "pdf" else { return nil }
+        if let counted, counted.path == item.path { return counted.pages }
+        return item.pages > 0 ? item.pages : nil
+    }
+
+    @ViewBuilder private var lateRows: some View {
+        if let textNote { row("Text", textNote.text).help(textNote.help) }
+        if let lastPage { row("Last page", lastPage.text(total: true)) }
     }
 
     private func updateTextNote() async {
